@@ -375,9 +375,9 @@ await inState('Home · for your consideration', { filmography: [...save.filmogra
 // under each way of playing it (read off career/scenes.js approachSpec), and the locked one with
 // its real bar and how far there is to go.
 await inState('A shooting day · how are you playing it', {
-  scene: { setId: SET.id, id: 'mark', game: 'timing', label: 'Find your mark', title: SET.title, genre: SET.genre,
-    line: 'They have taped a cross on the floor and the light only works if you are on it.', hint: 'Hit it.', director: 'Rosalind Varga', difficulty: 1 } },
-  /^(?=[\s\S]*How are you playing it\?)(?=[\s\S]*trusts you 56 of 100)(?=[\s\S]*at 62 you could "ask to change the scene")(?=[\s\S]*A marker runs back and forth)(?=[\s\S]*Normal difficulty)(?=[\s\S]*the audience over the critics)(?=[\s\S]*the critics over the audience)(?=[\s\S]*6 more and it opens)(?=[\s\S]*Rosalind's trust on this set 56 \/ 62)/);
+  scene: { setId: SET.id, id: 'monologue', game: 'rhythm', label: 'The monologue', title: SET.title, genre: SET.genre,
+    line: 'Four hundred words, no cuts, and the whole crew has stopped moving.', hint: 'Keep the rhythm.', director: 'Rosalind Varga', difficulty: 1 } },
+  /^(?=[\s\S]*How are you playing it\?)(?=[\s\S]*trusts you 56 of 100)(?=[\s\S]*at 62 you could "ask to change the scene")(?=[\s\S]*A line appears and you press Say it)(?=[\s\S]*Normal difficulty)(?=[\s\S]*the audience over the critics)(?=[\s\S]*the critics over the audience)(?=[\s\S]*6 more and it opens)(?=[\s\S]*Rosalind's trust on this set 56 \/ 62)/);
 // Maxi, at "Take after take": "что этот текст вообще значит для игрока". The page says the game
 // (twelve takes, one bad one and it is a zero) and what a hard day costs in it, in takes.
 await inState('A shooting day · take after take, said plainly', {

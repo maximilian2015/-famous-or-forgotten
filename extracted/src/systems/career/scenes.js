@@ -54,10 +54,12 @@ export const SCENES = {
     hint: 'Hold it in the light. Do not let it slip.',
     when: (s, p) => soft(p.genre) || p.scale === 'prestige', weight: 4,
   },
+  // The floor is rigged and the coordinator's tape says how many rigs touch each clear spot:
+  // walked by reasoning, never guessed (career/stuntfloor.js, ui/components/StuntDay.jsx).
   stunt: {
-    game: 'keys', label: 'Doing it yourself',
+    game: 'floor', label: 'Doing it yourself',
     line: (p) => `The stunt coordinator walks you through it twice. ${lead(p).name} would rather have your face in the shot than a double's back.`,
-    hint: 'Follow the sequence. Get it wrong and you land badly.',
+    hint: 'Read the tape. Step only where it proves the floor is clear.',
     when: (s, p) => dark(p.genre) || p.scale === 'blockbuster' || p.genre === 'Sci-Fi', weight: 4,
     risky: true,
   },
@@ -168,6 +170,11 @@ export const RULES = {
     'Keep it in the gold band. You are scored on how much of the take it spent in there, not on where it ends up.'],
   keys: ['The sequence plays once. Watch it, then tap it back in order.',
     'There is a clock, and one wrong move ends the take where it stands.'],
+  // Off act() and scoreRun() in career/stuntfloor.js. The first two are the ones the brief shows.
+  floor: ['The floor is rigged under the dressing. Every square you clear has tape on it: how many of the eight touching it hide a rig. A 0 clears the squares round it by itself.',
+    'Step only next to floor you have already cleared, and get to the mat. Step on a rig and the take ends there: you land badly, which costs health and days.',
+    'Chalk a rig marks a square for yourself. A chalked square cannot be stepped on until you tap it again in chalk mode.',
+    'The camera is rolling: the sooner you are on the mat, the better the take. If the time runs out they cut, and the double does the rest.'],
   quick: ['Three ways to play it and a few seconds to choose. None of them is wrong on the page.',
     'Letting the clock run out is worse than any of them.'],
   chrono: ['Six scenes in the order they are being SHOT, which is not the order they happen.',
@@ -307,7 +314,7 @@ export function autoQuality(s) {
 }
 
 export function poolFor(s, p) {
-  const live = SCENE_IDS.filter((id) => { try { return SCENES[id].when(s, p); } catch (e) { return false; } });
+  const live = SCENE_IDS.filter((id) => { if (OFF_SET.has(id)) return false; try { return SCENES[id].when(s, p); } catch (e) { return false; } });
   return live.length ? live : ['mark', 'takes'];
 }
 // How hard the day is: the size of the picture, the scene, and how tired you are. The reasons
@@ -360,6 +367,32 @@ export function maybeScene(s) {
   }
   return s;
 }
+// Whether "how are you playing it?" means anything on this day (Maxi + ChatGPT, 20 Nov): only where
+// the day IS a performance that could be pitched bigger or smaller. Everywhere else the day is
+// played as written — the same window and the same stakes as choosing that. The stunt asks its own
+// question instead: you, or the double (App.jsx SceneModal, DOUBLE below).
+export const ASKS_APPROACH = new Set(['monologue', 'tears', 'improv', 'takes']);
+export function asksApproach(id) { return ASKS_APPROACH.has(id); }
+// Not the actor's job, so not a day on the actor's set (Maxi + ChatGPT, 20 Nov): checking the
+// operator's setups, re-ordering the editor's cut, filling in the script supervisor's sheet. The
+// days and their games are kept; the shoot no longer deals them.
+export const OFF_SET = new Set(['boom', 'assembly', 'sheet']);
+// The stunt day's own question (App.jsx SceneModal). Yourself: the floor (career/stuntfloor.js),
+// played as written, with the fall resolveScene already has for a risky day under 30. The double:
+// the day as your character would have played it (autoQuality, the same as "Let the take happen"),
+// no fall, no penalty for hiring a professional. What each says is what resolveScene does with it.
+export const DOUBLE = {
+  yourself: [{ t: 'reach the mat and it is a good take; reach it fast and it goes in the trailer', good: true },
+    { t: 'step on a rig and you land badly: health, and days the shoot will not get back', good: false }],
+  double: [{ t: 'the day as you would have played it, on your training', good: null },
+    { t: 'nobody gets hurt', good: true }],
+};
+export function chooseDouble(s) {
+  if (!s.scene || s.scene.approach || s.scene.id !== 'stunt') return s;
+  chooseApproach(s, 'written');
+  s.scene.double = true;
+  return s;
+}
 // One day on one set, as the modal reads it. tests/test_minigames.mjs builds every one of the
 // sixteen through this, so what it plays is what the shoot throws.
 export function sceneDay(s, p, id) {
@@ -371,7 +404,10 @@ export function sceneDay(s, p, id) {
   const page = p.plot ? pageAt(p.plot, progress) : null;
   return { setId: p.id, id, game: sc.game, label: sc.label, hint: sc.hint,
     title: p.title, role: p.role, genre: p.genre, director: lead(p).name || 'the director',
-    line: sc.line(p), page: page ? page.text : null, phase: page ? page.phase : null, storyMoment: page ? page.moment : null, difficulty: difficulty(s, p, id) };
+    line: sc.line(p), page: page ? page.text : null, phase: page ? page.phase : null, storyMoment: page ? page.moment : null, difficulty: difficulty(s, p, id),
+    // A day that asks nothing about how to play it starts played as written: the same window
+    // (written's is 1, chooseApproach) and the same stakes as choosing that by hand.
+    ...(!asksApproach(id) && id !== 'stunt' ? { approach: 'written' } : {}) };
 }
 // The day is done. quality is 0..100 — what the game gave back.
 // For the on-set card: how many days this shoot has thrown, how many it has left in it,
@@ -445,7 +481,8 @@ export function resolveScene(s, quality) {
   }
   // What the day costs you, beyond the work.
   if (sc.draining) s.strain = clamp((s.strain || 0) + (q >= 70 ? 3 : 6));
-  if (sc.risky && q < 30) {
+  // The double took the fall, if there was one: it is their job, and it is not your body.
+  if (sc.risky && q < 30 && !sc0.double) {
     // You landed badly. Not the end of anything, but you feel it for a while — and the unit
     // stands around for a fortnight waiting for you, which is a thing other people remember.
     s.health = clamp((s.health || 100) - rint(4, 9));
@@ -504,6 +541,25 @@ export function settleMoments(s) {
   if (s.production && s.production.moments) s.production.moments = mend(s.production.moments);
   for (const r of s.releases || []) if (r && r.moments) r.moments = mend(r.moments);
   for (const c of [...(s.filmography || []), ...(s.discography || [])]) if (c && c._rel && c._rel.moments) c._rel.moments = mend(c._rel.moments);
+  return s;
+}
+// A day already open in a save from before 20 Nov is brought under today's rules on load (Maxi
+// loaded one and met Something in the shot with the four approaches): a day off the set is
+// dealt again from today's pool; a day that no longer asks starts played as written; a stunt
+// with an approach already chosen stays as it was.
+export function settleSetDay(s) {
+  const sc = s.scene;
+  if (!sc || sc.approach) return s;
+  const p = setById(s, sc.setId);
+  if (OFF_SET.has(sc.id)) {
+    if (!p) { s.scene = null; return s; }
+    const pool = poolFor(s, p).filter((id) => !(p._scenes || []).includes(id));
+    const id = pool.length ? pick(pool) : poolFor(s, p)[0];
+    p._scenes = (p._scenes || []).filter((x) => x !== sc.id).concat(id);
+    s.scene = sceneDay(s, p, id);
+    return s;
+  }
+  if (!asksApproach(sc.id) && sc.id !== 'stunt') s.scene = { ...sc, approach: 'written' };
   return s;
 }
 // The sentence a day of this scene leaves for the critics, for tests and for anything that needs to say it.

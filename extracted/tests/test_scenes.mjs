@@ -1,4 +1,4 @@
-import { maybeScene, resolveScene, SCENES, SCENE_IDS, poolFor, difficulty, dayFactors, APPROACHES, approachSpec, approachOutcome, momentAt } from '../src/systems/career/scenes.js';
+import { maybeScene, resolveScene, SCENES, SCENE_IDS, poolFor, difficulty, dayFactors, APPROACHES, approachSpec, approachOutcome, momentAt, sceneDay, chooseApproach, chooseDouble, ASKS_APPROACH, OFF_SET, settleSetDay } from '../src/systems/career/scenes.js';
 import { TAKES, takeTags } from '../src/systems/career/story.js';
 import { startProduction, sets } from '../src/systems/career/production.js';
 
@@ -13,7 +13,7 @@ const month = (s) => { s.month++; if (s.month > 11) { s.month = 0; s.year++; } }
   const s = st(); const p = shoot(s);
   ok('sixteen of them, each with a game and a line', SCENE_IDS.length === 16 && SCENE_IDS.every((id) => SCENES[id].game && SCENES[id].label && SCENES[id].hint && SCENES[id].line(p)));
   const games = new Set(SCENE_IDS.map((id) => SCENES[id].game));
-  ok('fourteen different mechanics between them', games.size === 14, [...games].join(','));
+  ok('fifteen different mechanics between them (the stunt has its own floor since 8 Nov)', games.size === 15, [...games].join(','));
   // Maxi: "propose some minigames, interesting and hard, logical ones — maybe those are
   // what is missing." Six of the fourteen are reaction and precision. Three are a thought
   // about the work, and five are a puzzle that IS the job — the boom in the shot, the key
@@ -73,7 +73,7 @@ const month = (s) => { s.month++; if (s.month > 11) { s.month = 0; s.year++; } }
   ok('a bad one costs both', q.meter < 60 && q.crew[0].bond < 60 && t.timeline.some((x) => /moved on without it/.test(x.text)));
   // the stunt that goes wrong
   const u = st({ health: 90 }); const r = shoot(u, { genre: 'Horror' });
-  u.scene = { setId: r.id, id: 'stunt', game: 'keys', label: 'Doing it yourself', title: r.title, line: 'x', difficulty: 1 };
+  u.scene = { setId: r.id, id: 'stunt', game: 'floor', label: 'Doing it yourself', title: r.title, line: 'x', difficulty: 1 };
   resolveScene(u, 12);
   ok('a stunt you get wrong hurts', u.health < 90 && u.timeline.some((x) => /landed badly/.test(x.text)));
   // and the night shoot takes it out of you
@@ -107,6 +107,57 @@ const month = (s) => { s.month++; if (s.month > 11) { s.month = 0; s.year++; } }
   ok('first day: bigger sells and costs the reviews', tt(TAKES.bigger, 'Comedy') === '+more money|-weaker reviews, fewer awards', tt(TAKES.bigger, 'Comedy'));
   ok('first day: about something in a crime picture says it becomes a drama', tt(TAKES.about, 'Crime').includes('.it becomes a drama') && !tt(TAKES.about, 'Drama').includes('it becomes a drama'));
   ok('first day: the strange one can go either way and may fall apart', tt(TAKES.strange, 'Drama') === '.brilliant or unwatchable|-it may fall apart in the edit', tt(TAKES.strange, 'Drama'));
+}
+// ── which days ask what (Maxi + ChatGPT, 20 Nov) ────────────────────────────────
+{
+  ok('four days ask how to play it, and only four', [...ASKS_APPROACH].sort().join() === 'improv,monologue,takes,tears');
+  ok('the operator\'s, the editor\'s and the script supervisor\'s days are off the set', [...OFF_SET].sort().join() === 'assembly,boom,sheet');
+  // Every kind of picture still has days, none of them off the set.
+  const scales = ['small', 'indie', 'festival', 'feature', 'prestige', 'blockbuster', 'episode', 'oneoff', 'recurring'];
+  const genres = ['Drama', 'Comedy', 'Thriller', 'Horror', 'Romance', 'Crime', 'Sci-Fi', 'Musical'];
+  let empty = 0, offSet = 0, shapes = 0;
+  for (const scale of scales) for (const genre of genres) for (const tier of ['lead', 'supporting']) {
+    const s = st(); const p = shoot(s, { scale, genre, tier, role: tier === 'lead' ? 'Lead' : 'Supporting' }); shapes++;
+    const pool = poolFor(s, p);
+    if (!pool.length) empty++;
+    if (pool.some((id) => OFF_SET.has(id))) offSet++;
+  }
+  ok('every kind of picture has days to deal, and never one off the set', empty === 0 && offSet === 0, `${shapes} shapes, ${empty} empty, ${offSet} off the set`);
+  // What a shoot actually deals, many times over.
+  let asked = 0, preset = 0, wrong = 0, dealtOff = 0, stunts = 0;
+  for (let i = 0; i < 600; i++) {
+    const s = st(); const p = shoot(s, { genre: ['Horror', 'Drama', 'Comedy'][i % 3], scale: ['blockbuster', 'feature', 'indie'][i % 3] }); p.prepLeft = 0;
+    for (let m = 0; m < 6 && !s.scene; m++) { maybeScene(s); if (!s.scene) { month(s); p._sceneMonth = null; } }
+    if (!s.scene) continue;
+    const id = s.scene.id;
+    if (OFF_SET.has(id)) dealtOff++;
+    const plain = sceneDay(s, p, id);
+    if (id === 'stunt') { stunts++; if (s.scene.approach) wrong++; }
+    else if (ASKS_APPROACH.has(id)) { asked++; if (s.scene.approach) wrong++; }
+    else { preset++; if (s.scene.approach !== 'written' || Math.abs(s.scene.difficulty - plain.difficulty) > 1e-9) wrong++; }
+  }
+  ok('no shoot deals a day that is off the set', dealtOff === 0, String(dealtOff));
+  ok('the rest start played as written, at the difficulty choosing it would give', preset > 0 && wrong === 0, `${preset} preset, ${wrong} wrong`);
+  ok('the four still ask, and the stunt asks its own question', asked > 0 && stunts > 0 && wrong === 0, `${asked} asked, ${stunts} stunts`);
+  // Played as written by hand and preset: the same day.
+  { const s = st(); const p = shoot(s); s.scene = { ...sceneDay(s, p, 'monologue') }; const d0 = s.scene.difficulty; chooseApproach(s, 'written');
+    ok('choosing "as written" by hand changes nothing a preset would not', s.scene.difficulty === d0 && s.scene.approach === 'written'); }
+  // The stunt: the double is a professional, and does not fall on your body.
+  const fall = (double) => { const u = st({ health: 90 }); const r = shoot(u, { genre: 'Horror' }); u.scene = sceneDay(u, r, 'stunt'); if (double) chooseDouble(u); else chooseApproach(u, 'written'); const d = u.scene.difficulty; resolveScene(u, 12); return { u, d }; };
+  const self = fall(false), dbl = fall(true);
+  ok('yourself, under 30: you land badly, as before', self.u.health < 90 && self.u.timeline.some((x) => /landed badly/.test(x.text)));
+  ok('the double, under 30: nobody is hurt, and no penalty for hiring them', dbl.u.health === 90 && !dbl.u.timeline.some((x) => /landed badly/.test(x.text)));
+  ok('either way the stunt is played at the same difficulty', self.d === dbl.d);
+  { const s = st(); const p = shoot(s); s.scene = sceneDay(s, p, 'monologue'); chooseDouble(s); ok('only the stunt has a double', !s.scene.approach && !s.scene.double); }
+}
+// ── a day already open in an old save plays by today's rules ──
+{
+  const old = (id) => { const s = st(); const p = shoot(s, { genre: 'Horror', scale: 'blockbuster' }); const d = sceneDay(s, p, id); delete d.approach; s.scene = d; p._scenes = [id]; return { s, p }; };
+  { const { s, p } = old('boom'); settleSetDay(s);
+    ok('an old save open on Something in the shot gets a day that is on the set', s.scene && !OFF_SET.has(s.scene.id) && p._scenes.length === 1 && p._scenes[0] === s.scene.id, s.scene && s.scene.id); }
+  { const { s } = old('mark'); settleSetDay(s); ok('an old day that no longer asks starts played as written', s.scene.approach === 'written'); }
+  { const { s } = old('monologue'); settleSetDay(s); ok('an old monologue still asks', !s.scene.approach); }
+  { const { s } = old('stunt'); settleSetDay(s); ok('an old stunt still asks who does it', s.scene.id === 'stunt' && !s.scene.approach); }
 }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

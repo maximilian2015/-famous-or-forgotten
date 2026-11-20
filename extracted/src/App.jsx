@@ -27,11 +27,13 @@ import { labelInfo, activeLabels, isStrong } from './systems/meta/typecast.js';
 import { activeStories } from './systems/meta/stories.js';
 import { coldCause } from './systems/meta/yourDirectors.js';
 import { ambitionProgress } from './systems/meta/ambition.js';
-import { resolveScene, approachesFor, chooseApproach, autoQuality, rulesFor, approachSpec, approachOutcome, dayFactors } from './systems/career/scenes.js';
+import { resolveScene, approachesFor, chooseApproach, chooseDouble, DOUBLE, autoQuality, rulesFor, approachSpec, approachOutcome, dayFactors } from './systems/career/scenes.js';
 import { SetVignette, ScriptPage, ChoiceCard } from './ui/components/OnSet.jsx';
 import { RhythmLine, HoldZone, KeySequence, QuickPick } from './ui/components/SceneGames.jsx';
 import { Chronology, ScriptLines, Motive } from './ui/components/SceneLogic.jsx';
 import { FrameCheck, FindTheLight, TheAssembly, WhoSaysIt, TakeSheet } from './ui/components/ScenePuzzles.jsx';
+import { StuntDay } from './ui/components/StuntDay.jsx';
+import { rigsFor, secondsFor } from './systems/career/stuntfloor.js';
 import { chronologyFor, linesFor, motiveFor, assemblyFor, readFor } from './systems/career/scenework.js';
 import { hype, hypeSource, SOURCES } from './systems/meta/hype.js';
 import { tendency } from './systems/meta/typecast.js';
@@ -873,6 +875,7 @@ function harderMeans(game, d, usual) {
   // face three bad takes in twelve, and "harder" with no number would imply more than that.
   if (game === 'grid') return ` — about ${gridWrong(d)} of the 12 takes go wrong${gridWrong(d) > gridWrong(usual) ? `, ${gridWrong(usual)} on an ordinary day` : ''}`;
   if (game === 'timing') return ' — the green is narrower and the marker faster';
+  if (game === 'floor') return ` — ${rigsFor(d)} rigs under the floor and ${secondsFor(d)} seconds of take${rigsFor(d) > rigsFor(usual) || secondsFor(d) < secondsFor(usual) ? `, ${rigsFor(usual)} and ${secondsFor(usual)} on an ordinary day` : ''}`;
   return '';
 }
 function SceneModal({ g }) {
@@ -888,6 +891,7 @@ function SceneModal({ g }) {
   const done = (q) => { play(q >= 88 ? 'printed' : q < 25 ? 'blown' : 'tap'); setScore(Math.round(q)); setState('done'); };
   const finish = () => dispatch(resolveScene, score);
   const take = (id) => { dispatch(chooseApproach, id); setState('ready'); };
+  const stuntDay = sc.id === 'stunt' && !sc.approach;
   // For anybody who does not want to play the day by hand. The CHARACTER acts, not the person
   // holding the phone: this reads craft, preparation and the director. See autoQuality.
   const auto = () => done(autoQuality(g));
@@ -918,6 +922,7 @@ function SceneModal({ g }) {
     : sc.game === 'rhythm' ? <RhythmLine difficulty={d} lines={lines} onResult={done} />
     : sc.game === 'hold' ? <HoldZone difficulty={d} seconds={6} onResult={done} />
     : sc.game === 'keys' ? <KeySequence difficulty={d} onResult={done} />
+    : sc.game === 'floor' ? <StuntDay difficulty={d} genre={sc.genre} onResult={done} />
     : sc.game === 'chrono' ? <Chronology difficulty={d} {...chronologyFor(g, onSet, d)} onResult={done} />
     : sc.game === 'lines' ? <ScriptLines difficulty={d} {...linesFor(g, onSet, d)} onResult={done} />
     : sc.game === 'motive' ? <Motive difficulty={d} {...motiveFor(g, onSet, d)} onResult={done} />
@@ -949,14 +954,24 @@ function SceneModal({ g }) {
           <ScriptPage kicker={`On set · ${sc.label}`} line={sc.line}>
             {sc.page && <div style={{ color: '#302d26', fontStyle: 'italic', marginBottom: 4 }}>{sc.page}</div>}
             {rulesFor(sc.game) && <div style={{ color: '#302d26', marginBottom: 4 }}>{rulesFor(sc.game).slice(0, 2).join(' ')}</div>}
-            {(() => { const bond = Math.round(lead.bond ?? 40); const gated = approachesFor(g, onSet).find((a) => a.needsBond);
+            {!stuntDay && (() => { const bond = Math.round(lead.bond ?? 40); const gated = approachesFor(g, onSet).find((a) => a.needsBond);
               return (<div><b style={{ color: '#302d26' }}>{dirName}</b> is directing and trusts you {bond} of 100{gated
                 ? (bond >= gated.needsBond ? ` — enough to "${gated.label.toLowerCase()}" (${gated.needsBond}).` : ` — at ${gated.needsBond} you could "${gated.label.toLowerCase()}".`) : '.'}</div>); })()}
             {factors.harder.length > 0 && <div>Harder today: {factors.harder.join(', ')}{harderMeans(sc.game, d, factors.usual)}.</div>}
             {factors.harder.length === 0 && factors.easier.length > 0 && <div>Easier today: {factors.easier.join(', ')}.</div>}
           </ScriptPage>
-          <div style={{ fontSize: 11.5, fontWeight: 900, letterSpacing: '.08em', textTransform: 'uppercase', color: theme.muted, marginBottom: 9 }}>How are you playing it?</div>
-          {approachesFor(g, onSet).map((ap) => { const spec = approachSpec(ap, dirFirst); return (<ChoiceCard key={ap.id} mark={MARKS[ap.id]} tone={TONES[ap.id]} label={ap.label} blurb={ap.blurb}
+          {/* The stunt asks its own question, not how to pitch a performance: you, or the double
+              (career/scenes.js DOUBLE). The double is a professional — the day as your character
+              would have played it, and nobody gets hurt. */}
+          {stuntDay && <>
+            <div style={{ fontSize: 11.5, fontWeight: 900, letterSpacing: '.08em', textTransform: 'uppercase', color: theme.muted, marginBottom: 9 }}>Who does it?</div>
+            <ChoiceCard mark={MARKS.bigger} tone={TONES.bigger} label="Do it yourself" blurb="Your face in the shot, on a rigged floor you have to read your way across to the mat."
+              right="Risky" rightColor={theme.bad} effects={DOUBLE.yourself} onClick={() => take('written')} />
+            <ChoiceCard mark={MARKS.written} tone={TONES.written} label="Let the double do it" blurb="A professional, who does this every week. It cuts together fine and nobody will ever know."
+              right="Safe" rightColor={theme.muted} effects={DOUBLE.double} onClick={() => { dispatch(chooseDouble); done(autoQuality(g)); }} />
+          </>}
+          {!stuntDay && <div style={{ fontSize: 11.5, fontWeight: 900, letterSpacing: '.08em', textTransform: 'uppercase', color: theme.muted, marginBottom: 9 }}>How are you playing it?</div>}
+          {!stuntDay && approachesFor(g, onSet).map((ap) => { const spec = approachSpec(ap, dirFirst); return (<ChoiceCard key={ap.id} mark={MARKS[ap.id]} tone={TONES[ap.id]} label={ap.label} blurb={ap.blurb}
             right={spec.level} rightColor={spec.level === 'Easier' ? theme.good : spec.level === 'Harder' ? theme.bad : spec.level === 'A little harder' ? theme.gold : theme.muted}
             effects={spec.effects} locked={!ap.open} why={ap.why}
             progress={!ap.open && ap.needsBond ? { label: `${dirFirst}'s trust on this set`, value: Math.round(lead.bond || 0), need: ap.needsBond } : null}

@@ -1,6 +1,6 @@
 // Every day on set, played by hand, through the real interface.
 //
-// There are sixteen days on fourteen mechanics, and autoplay_career.mjs has hands for three of
+// There are sixteen days on fifteen mechanics, and autoplay_career.mjs has hands for three of
 // the mechanics: the bar, the grid and the quick answer. It leaves the other twelve days to
 // "Let the take happen", so nothing had ever pressed a line of the monologue, flagged a boom or
 // swapped two shots. test_rules reads the rules of four; test_scenes calls resolveScene with a
@@ -71,13 +71,20 @@ async function begin(id, { seed = 11, approach = /^.*Play it as written/, plot =
   const seen = [];
   const look = (where) => { const t = g.text(); if (BAD_WORDS.test(t)) seen.push(`${where}: ${t.match(/.{0,40}(undefined|NaN|\[object Object\]|null).{0,20}/)[0]}`); };
   look('the brief');
-  const choice = h.all().find((b) => approach.test(b.textContent.replace(/\s+/g, ' ').trim()));
-  await h.press(choice, 40);
+  // Only four days ask how to play it, and the stunt asks who does it (career/scenes.js
+  // ASKS_APPROACH, DOUBLE); every other day opens on Action, already played as written.
+  const asked = !(g.save().scene || {}).approach;
+  if (asked) {
+    const want = id === 'stunt' && String(approach) === String(/^.*Play it as written/) ? /^.*Do it yourself/ : approach;
+    const choice = h.all().find((b) => want.test(b.textContent.replace(/\s+/g, ' ').trim()));
+    await h.press(choice, 40);
+    await h.until(() => h.named(/^Action$/));   // under load the next screen can take a frame or two
+  }
   look('before Action');
   const before = g.text();
   await h.press(h.named(/^Action$/), 40);
   look('the game');
-  return { g, h, id, game, state, look, seen, before, d: (g.save().scene || {}).difficulty || 1 };
+  return { g, h, id, game, state, look, seen, before, asked, d: (g.save().scene || {}).difficulty || 1 };
 }
 
 // The card, the button under it, and what it wrote down.
@@ -165,6 +172,32 @@ async function watchSequence(day) {
   return { seq, row, tap: (t) => h.press(h.all().find((b) => b.textContent.trim() === t), 10) };
 }
 
+// The stunt floor, read off the screen as a player reads it — the tape on the open squares, which
+// squares are hidden, chalked, in reach, the mat — and solved by trying every arrangement of rigs
+// that fits the tape showing. The data-* names are the contract with whoever draws the screen
+// (docs/handoffs/stunt-minefield-screen.md).
+function floorView(h) {
+  return [...h.D.querySelectorAll('#root [data-cell]')].map((b) => ({ b, i: Number(b.dataset.cell), st: b.dataset.state,
+    tape: b.dataset.tape == null ? null : Number(b.dataset.tape), reach: b.dataset.reach === '1' }));
+}
+function floorProof(view) {
+  const W = 6, H = 7;
+  const nb = (i) => { const r = Math.floor(i / W), c = i % W, o = []; for (let a = -1; a <= 1; a++) for (let d = -1; d <= 1; d++) { if (!a && !d) continue; const R = r + a, C = c + d; if (R >= 0 && C >= 0 && R < H && C < W) o.push(R * W + C); } return o; };
+  const at = new Map(view.map((c) => [c.i, c]));
+  const unknown = (j) => { const c = at.get(j); return !!c && (c.st === 'hidden' || c.st === 'chalk'); };
+  const rules = view.filter((c) => c.tape != null).map((c) => ({ need: c.tape, vars: nb(c.i).filter(unknown) })).filter((r) => r.vars.length);
+  const vars = [...new Set(rules.flatMap((r) => r.vars))];
+  const val = new Map(); const rig = new Map(vars.map((v) => [v, false])), clear = new Map(vars.map((v) => [v, false]));
+  const fits = (r) => { let s = 0, open = 0; for (const v of r.vars) { if (!val.has(v)) open++; else s += val.get(v); } return s <= r.need && s + open >= r.need; };
+  const go = (k) => {
+    if (k === vars.length) { for (const [v, x] of val) (x ? rig : clear).set(v, true); return; }
+    for (const x of [0, 1]) { val.set(vars[k], x); if (rules.every(fits)) go(k + 1); }
+    val.delete(vars[k]);
+  };
+  go(0);
+  return { safe: new Set(vars.filter((v) => !rig.get(v))), rig: new Set(vars.filter((v) => !clear.get(v))) };
+}
+
 const body = (b) => b.textContent.replace(/\s+/g, ' ').trim();
 
 function solveFrame(h) {
@@ -229,6 +262,25 @@ const GOOD = {
     const { seq, tap } = await watchSequence(day);
     for (const t of seq) await tap(t);
     return (n) => [n >= 90, `the whole sequence, quickly, gave ${n}`];
+  },
+  async floor(day) {
+    const { h } = day;
+    await h.until(() => floorView(h).length === 42);
+    const shown = floorView(h).filter((c) => c.tape > 0);
+    ok(`${day.id}: every number on the tape is written on its square`, shown.length > 0 && shown.every((c) => body(c.b).includes(String(c.tape))), String(shown.length));
+    let steps = 0, guard = 0;
+    while (h.score() == null && guard++ < 60) {
+      const v = floorView(h);
+      if (v.every((c) => c.b.disabled)) break;
+      const mat = v.find((c) => c.st === 'mat');
+      if (mat && mat.reach) { await h.press(mat.b, 10); steps++; break; }
+      const { safe } = floorProof(v);
+      const next = v.find((c) => c.st === 'hidden' && c.reach && safe.has(c.i));
+      if (!next) break;
+      await h.press(next.b, 8); steps++;
+    }
+    day.floorSteps = steps;
+    return (n) => [n >= 90, `${steps} steps on the tape alone, quickly, gave ${n}`];
   },
   async quick(day) {
     const { h } = day;
@@ -353,7 +405,7 @@ function motiveId(btn) {
 }
 
 // ── 1. every day, start to finish ─────────────────────────────────────────────
-ok('sixteen days and fourteen mechanics, as the rules and this file believe', SCENE_IDS.length === 16 && new Set(SCENE_IDS.map((i) => SCENES[i].game)).size === 14);
+ok('sixteen days and fifteen mechanics, as the rules and this file believe', SCENE_IDS.length === 16 && new Set(SCENE_IDS.map((i) => SCENES[i].game)).size === 15);
 const ids = SCENE_IDS.filter((id) => wanted(SCENES[id].game));
 let ambiguousBoards = 0;
 const played = [];
@@ -374,10 +426,12 @@ for (const id of ids) {
 
 // ── 2. the same mechanics, played badly, and what each rule says about that ───
 if (wanted('timing')) {
-  const day = await begin('mark', { approach: /Make it bigger/ });
-  ok('mark: going bigger makes the day harder before it starts', day.d > sceneDay(day.state, sets(day.state)[0], 'mark').difficulty, `difficulty ${day.d}`);
+  // Hitting a mark is not a performance to pitch: no question, played as written, at the day's own
+  // difficulty (career/scenes.js ASKS_APPROACH).
+  const day = await begin('mark');
+  ok('mark: no "how are you playing it", and the day is as hard as it was', !day.asked && Math.abs(day.d - sceneDay(day.state, sets(day.state)[0], 'mark').difficulty) < 1e-9, `difficulty ${day.d}`);
   await stopBar(day, (pos, b) => Math.abs(pos - (b.left + b.width / 2)) > b.width / 2 + 12);
-  const r = await finish(day, 'mark, way off the green', { bigger: true });
+  const r = await finish(day, 'mark, way off the green');
   ok('mark: way off the green is nothing', r.n <= 10, String(r.n));
 }
 if (wanted('grid')) {
@@ -426,16 +480,41 @@ if (wanted('hold')) {
   console.log(`      the same hands by refresh rate: ${JSON.stringify(byScreen)}`);
   ok('tears: the same hands score the same on any screen', Math.max(...vals) - Math.min(...vals) <= 12, JSON.stringify(byScreen));
 }
-if (wanted('keys')) {
-  const wrong = await begin('stunt');
-  ok('stunt: nothing can be pressed while it is being shown', wrong.h.all().filter((b) => SYMBOLS.includes(b.textContent.trim())).every((b) => b.disabled));
-  const w = await watchSequence(wrong);
-  const miss = SYMBOLS.find((x) => x !== w.seq[0]);
-  await w.tap(miss);
-  const r = await finish(wrong, 'stunt, wrong on the first move');
-  ok('stunt: one wrong move ends the take', r.n === 0, String(r.n));
+if (wanted('floor')) {
+  const day = await begin('stunt');
+  const { h } = day;
+  await h.until(() => floorView(h).length === 42);
+  const cell = (i) => floorView(h).find((c) => c.i === i);
+  const farOff = floorView(h).find((c) => c.st === 'hidden' && !c.reach);
+  if (farOff) {
+    await h.press(farOff.b, 20);
+    ok('stunt: a square away from the cleared floor is refused, and the screen says why', /Too far/.test(day.g.text()) && cell(farOff.i).st === 'hidden' && h.score() == null);
+  }
+  const near = floorView(h).find((c) => c.st === 'hidden' && c.reach);
+  await h.press(h.named(/^Chalk a rig$/), 10); await h.press(cell(near.i).b, 10);
+  await h.press(h.named(/^Step$/), 10); await h.press(cell(near.i).b, 20);
+  ok('stunt: a chalked square refuses a step, and the screen says why', /You chalked that one/.test(day.g.text()) && cell(near.i).st === 'chalk' && h.score() == null);
+  await h.press(h.named(/^Chalk a rig$/), 10); await h.press(cell(near.i).b, 10); await h.press(h.named(/^Step$/), 10);
+  ok('stunt: and chalking it again rubs it out', cell(near.i).st === 'hidden');
+  // Walk on the tape until it gives a rig away, then step on that rig.
+  let onto = null, guard = 0;
+  while (h.score() == null && guard++ < 60) {
+    const v = floorView(h);
+    const { safe, rig } = floorProof(v);
+    const r = v.find((c) => c.st === 'hidden' && c.reach && rig.has(c.i));
+    if (r) { onto = r.i; await h.press(r.b, 10); break; }
+    const next = v.find((c) => c.st === 'hidden' && c.reach && safe.has(c.i));
+    if (!next) break;
+    await h.press(next.b, 8);
+  }
+  ok('stunt: the tape gave a rig away before the mat', onto != null);
+  const r = await finish(day, 'stunt, onto a rig the tape gave away');
+  ok('stunt: a rig ends the take on you, under the line it hurts at', r.n != null && r.n < 30, String(r.n));
   ok('stunt: and you land badly, which costs health and days', r.s.health < 80 && (r.p.lostDays || 0) > 0 && (r.s.timeline || []).some((x) => /landed badly/.test(x.text)), `health ${r.s.health}, lost ${r.p.lostDays}`);
+}
+if (wanted('keys')) {
   const late = await begin('oner');
+  ok('oner: nothing can be pressed while it is being shown', late.h.all().filter((b) => SYMBOLS.includes(b.textContent.trim())).every((b) => b.disabled));
   const l = await watchSequence(late);
   await l.tap(l.seq[0]); await l.tap(l.seq[1]);
   const t = await scoreOf(late);
