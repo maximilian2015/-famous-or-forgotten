@@ -227,6 +227,50 @@ test('old saves: nothing inferred from a season that simply never appeared, the 
   s.continuationsVersion = 0; C.settleLostContinuations(s);
   assert.equal(JSON.stringify(s.filmography), snap, 'a second pass changed it');
 });
+// A walk-out of a series' option names the series bare (Maxi, 27 Nov, at "A Signal of Wonders"): the
+// season is read off the record as it stood that month, and only a season the network had ordered.
+const SEASONS = (over2 = {}) => [
+  { ...SHOW, id: 'asw-2', title: 'A Signal of Wonders · season 2', season: 2, openedAt: 2077 * 12 + 4, year: 2077, renewal: 'renewed', ...over2 },
+  { ...SHOW, id: 'asw-1', title: 'A Signal of Wonders', season: 1, openedAt: 2076 * 12 + 3, year: 2076, renewal: 'renewed' }];
+const WALK = { text: 'Walked out of the option on A Signal of Wonders. The business remembers a contract.', when: 'Oct 2077', bad: true };
+test('a series walked out of by name: the next season after the last one out that month', () => {
+  const s = life({ year: 2079, month: 3, filmography: SEASONS(), timeline: [WALK] });
+  C.settleLostContinuations(s);
+  const rec = s.filmography[0].next;
+  assert.ok(rec && rec.n === 3 && rec.title === 'A Signal of Wonders · season 3' && rec.you === 'walkedOut' && rec.how === 'option'
+    && rec.at === 2077 * 12 + 9 && rec.migrated, JSON.stringify(rec));
+  assert.ok(!s.filmography[1].next, 'the first season got a record too');
+  assert.ok(rec.result && rec.told && !s.inbox.some((m) => m.tag === 'trades'), 'history arrived as news');
+});
+test('a season you came back for later is not the one you walked out of', () => {
+  const s = life({ year: 2081, month: 3, timeline: [WALK], filmography: [
+    { ...SHOW, id: 'asw-5', title: 'A Signal of Wonders · season 5', season: 5, openedAt: 2080 * 12 + 2, year: 2080, renewal: 'renewed' }, ...SEASONS()] });
+  C.settleLostContinuations(s);
+  const two = s.filmography.find((c) => c.id === 'asw-2'), five = s.filmography.find((c) => c.id === 'asw-5');
+  assert.ok(two.next && two.next.n === 3, JSON.stringify(two.next));
+  assert.ok(!five.next, 'the walk-out was put after the season you came back for: ' + JSON.stringify(five.next));
+});
+test('a show the network had not renewed had no season to walk out of, and a line with no date proves nothing', () => {
+  const cancelled = life({ year: 2079, filmography: SEASONS({ renewal: 'cancelled' }), timeline: [WALK] });
+  C.settleLostContinuations(cancelled);
+  assert.ok(!cancelled.filmography[0].next, JSON.stringify(cancelled.filmography[0].next));
+  const undated = life({ year: 2079, filmography: SEASONS(), timeline: [{ ...WALK, when: undefined }] });
+  C.settleLostContinuations(undated);
+  assert.ok(!undated.filmography[0].next, JSON.stringify(undated.filmography[0].next));
+});
+test('a save that ran the first pass gets the series once, and a record already there is never rewritten', () => {
+  const s = life({ year: 2079, month: 3, filmography: SEASONS(), timeline: [WALK], continuationsVersion: 1 });
+  C.settleLostContinuations(s);
+  assert.ok(s.filmography[0].next && s.filmography[0].next.n === 3, 'a version-1 save was not read again');
+  const snap = JSON.stringify(s.filmography);
+  s.continuationsVersion = 1; C.settleLostContinuations(s);
+  assert.equal(JSON.stringify(s.filmography), snap, 'reading it again changed it');
+  const live = life({ year: 2079, month: 3, filmography: SEASONS(), timeline: [WALK], continuationsVersion: 1 });
+  const mine = { kind: 'season', n: 3, title: 'A Signal of Wonders · season 3', you: 'recast', how: 'schedule', at: 2077 * 12 + 8, by: null, told: true };
+  live.filmography[0].next = mine;
+  C.settleLostContinuations(live);
+  assert.equal(live.filmography[0].next, mine, 'a record the game wrote at the time was replaced');
+});
 
 // ── integration (Maxi/ChatGPT, 22 Oct, before the merge) ─────────────────────
 test('a season you went back to is never worked out without you — not even while it is finished and waiting to open', () => {

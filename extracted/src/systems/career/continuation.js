@@ -393,9 +393,27 @@ const LOST = [
 ];
 const ROMAN = { II: 2, III: 3, IV: 4, V: 5, VI: 6 };
 const monthOf = (when) => { const m = /^([A-Z][a-z]{2}) (\d{4})$/.exec(String(when || '')); return m ? Number(m[2]) * 12 + MON.indexOf(m[1]) : null; };
+// A walk-out of a series' option names the series and not the season: offers.js declineOffer writes
+// "Walked out of the option on A Signal of Wonders". The first pass read that as a film with no part
+// number and dropped it, so the show said "Renewed for season 3" for ever with nothing under it
+// (Maxi, 27 Nov). Which season it was is read off your record AS IT STOOD that month — the last season
+// of the show that had opened by then, plus one — so a season you came back for later is never taken
+// for the one you walked out of. Only a season the network had ordered: a show that was not renewed
+// had no next season to walk out of. No date on the line, no guess. A season with no month kept on it
+// counts as opened at the end of its year, which can only make the answer "nothing", never a wrong one.
+function seasonWalkedOut(shelf, f) {
+  if (f.at == null) return null;
+  const root = clean(f.title);
+  const opened = (c) => (Number.isFinite(c.openedAt) ? c.openedAt : Number.isFinite(c.year) ? c.year * 12 + 11 : null);
+  const then = shelf.filter((c) => (c.season || 0) >= 1 && seriesRoot(c.title) === root && opened(c) != null && opened(c) <= f.at)
+    .sort((a, b) => (b.season || 0) - (a.season || 0))[0];
+  return then && then.renewal === 'renewed' ? (then.season || 1) + 1 : null;
+}
 export function settleLostContinuations(s) {
-  if (!s || (s.continuationsVersion || 0) >= 1) return s;
-  s.continuationsVersion = 1;
+  // Version 2 reads the series walk-outs the first pass skipped; it runs once more on a save that
+  // already had version 1, and everything it wrote then is left exactly where it is (src.next below).
+  if (!s || (s.continuationsVersion || 0) >= 2) return s;
+  s.continuationsVersion = 2;
   const shelf = (s.filmography || []).filter((c) => c && !c.minor);
   const tl = s.timeline || [];
   const told = (title) => tl.some((e) => typeof e.text === 'string' && (e.text === `Sent the contract for ${title} back.` || e.text === `A date for "${title}". Everybody who can say yes will be in one room.`));
@@ -413,19 +431,23 @@ export function settleLostContinuations(s) {
   for (const p of s.passedOn || []) if (p.kind === 'renewal' || p.kind === 'sequel') found.push({ title: p.title, how: p.how, at: p.at, season: p.season, part: p.part, kind: p.kind });
   for (const f of found) {
     const season = /·\s*season\s+(\d+)\s*$/i.exec(f.title);
-    const kind = f.kind || (season ? 'renewal' : 'sequel');
+    // A series named bare — the line about its option, or about leaving by the exit clause, which
+    // offers.js writes the same way (seasonWalkedOut above).
+    const walked = !season && !f.kind && (f.how === 'option' || f.how === 'exit') ? seasonWalkedOut(shelf, f) : null;
+    const kind = f.kind || (season || walked ? 'renewal' : 'sequel');
     // A sequel says its number in its title (franchise.js sequelTitle): II, III … or a figure.
     const numeral = /\s+(II|III|IV|V|VI|\d+)$/.exec(f.title);
-    const n = season ? Number(season[1]) : (f.part || (numeral ? (ROMAN[numeral[1]] || Number(numeral[1]) || 0) : 0));
-    const o = kind === 'renewal' ? { kind, season: n || f.season, seriesTitle: seriesRoot(f.title), projectTitle: f.title }
-      : { kind, part: n, projectTitle: f.title };
+    const n = season ? Number(season[1]) : walked || (f.part || (numeral ? (ROMAN[numeral[1]] || Number(numeral[1]) || 0) : 0));
+    const title = walked ? `${clean(f.title)} · season ${walked}` : clean(f.title);
+    const o = kind === 'renewal' ? { kind, season: n || f.season, seriesTitle: seriesRoot(title), projectTitle: title }
+      : { kind, part: n, projectTitle: title };
     if (!(o.season || o.part) || (o.season || o.part) < 2) continue;
     const src = sourceCredit(s, o);
     if (!src || src.next) continue;
     // You came back after all: the season or the part is on your own record.
-    if (shelf.some((c) => clean(c.title) === clean(f.title) || (kind === 'renewal' && seriesRoot(c.title) === o.seriesTitle && (c.season || 1) === o.season))) continue;
+    if (shelf.some((c) => clean(c.title) === title || (kind === 'renewal' && seriesRoot(c.title) === o.seriesTitle && (c.season || 1) === o.season))) continue;
     const exit = f.how === 'writtenOut' ? 'around' : null;
-    src.next = { kind: kind === 'sequel' ? 'part' : 'season', n: o.season || o.part, title: clean(f.title), root: kind === 'sequel' ? partRoot(f.title) : o.seriesTitle,
+    src.next = { kind: kind === 'sequel' ? 'part' : 'season', n: o.season || o.part, title, root: kind === 'sequel' ? partRoot(title) : o.seriesTitle,
       you: youFor(f.how, exit), how: f.how, exit, at: f.at, tier: src.tier || 'lead', offerId: null, show: 'on', by: null,
       due: f.at != null ? f.at + (kind === 'sequel' ? 12 : 7) : null, episodes: src.episodes || 0, budget: null, scale: src.scale || null,
       result: null, told: true, migrated: true };
