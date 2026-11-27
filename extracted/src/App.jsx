@@ -132,7 +132,7 @@ export default function App() {
   if (showMental) return <MentalScreen g={g} onBack={() => setShowMental(false)} />;
   if (showFame) return <FameScreen g={g} onBack={() => setShowFame(false)} />;
   if (showRespect) return <RespectScreen g={g} onBack={() => setShowRespect(false)} />;
-  if (g.bigMoment) return <BigMoment moment={g.bigMoment} look={lookOf(g)} onClose={() => dispatch(clearBigMoment)} />;
+  if (g.bigMoment) return <BigMoment moment={g.bigMoment} look={lookOf(g)} filmography={g.filmography} actor={g.name} onClose={() => dispatch(clearBigMoment)} />;
   if (g.depression?.pending) return <CheckpointModal g={g} />;
   if (g.drink?.pending) return <UltimatumModal g={g} />;
   const firstDay = allSets(g).find((p) => !p.take);

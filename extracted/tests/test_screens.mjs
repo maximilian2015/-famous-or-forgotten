@@ -463,9 +463,9 @@ await inState('Opening night · a premiere from an old save', { bigMoment: { id:
 // read SCORE 5.9 and CRITICS 3.5: four critics, two stars from most and one from a harsh one.
 {
   const rv = (stars) => ({ critic: 'A. Critic', outlet: 'The Paper', stars, text: 'It is a film.' });
-  await inState('The run is over · the critics in stars', { bigMoment: { id: 'verdict', kind: 'bad', title: 'This Lantern', score: '5.9', money: '€216m on a €90m film, 6 weeks', verdict: 'broke even',
+  await inState('The run is over · film score and review average', { bigMoment: { id: 'verdict', kind: 'bad', title: 'This Lantern', score: '5.9', money: '€216m on a €90m film, 6 weeks', verdict: 'broke even',
     genre: 'Comedy', scale: 'feature', reviews: { grade: 'C+', audience: 6.7, critics: 3.5, reviews: [rv(2), rv(2), rv(1), rv(2)] } } },
-    /^(?![\s\S]*Critics\s*3\.5)(?=[\s\S]*Critics ★★ of 5 · 4 reviews)(?=[\s\S]*Audience 6\.7)/);
+    /^(?=[\s\S]*Film score 5\.9\s*\/10)(?=[\s\S]*Review average ★★ of 5 · 4 reviews)(?=[\s\S]*Audience 6\.7)/);
 }
 // The set asking for something this month: the row with the answers, on Home and in the Calendar.
 {

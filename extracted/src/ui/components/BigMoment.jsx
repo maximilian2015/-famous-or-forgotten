@@ -5,6 +5,7 @@ import { play, playGenre } from '../sfx.js';
 import { Avatar } from './Avatar.jsx';
 import { criticStars } from '../../systems/world/critics.js';
 import { Poster } from './Poster.jsx';
+import { FilmVerdict } from './FilmVerdict.jsx';
 
 // Some things should stop the game rather than scroll past in a list. Eviction, an
 // inheritance, the street. One modal, a drawn scene, and a sound made in code —
@@ -366,8 +367,9 @@ function headFor(m) {
   return m.kind === 'good' ? 'Something came to you' : 'This is happening';
 }
 
-export function BigMoment({ moment, look, onClose }) {
+export function BigMoment({ moment, look, filmography, actor, onClose }) {
   const good = moment.kind === 'good';
+  const theatrical = moment.id === 'verdict' && !moment.tv && !moment.streaming;
   useEffect(() => {
     // Opening night is cameras and a room, whatever the film turns out to be — nobody
     // knows anything yet, so it cannot be a fanfare or a flop. The verdict is where the
@@ -407,7 +409,9 @@ export function BigMoment({ moment, look, onClose }) {
       <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '.18em', textTransform: 'uppercase', color: accent, marginBottom: 14 }}>
         {headFor(moment)}
       </div>
-      {moment.id === 'premiere' && moment.card ? <PremiereHero moment={moment} accent={accent} /> : (<>
+      {theatrical ? <FilmVerdict key={moment.title} moment={moment} filmography={filmography} actor={actor}>
+        {moment.reviews && <Reviews page={moment.reviews} accent={accent} averageLabel="Review average" />}
+      </FilmVerdict> : moment.id === 'premiere' && moment.card ? <PremiereHero moment={moment} accent={accent} /> : (<>
         <Scene id={moment.id} look={look} accent={accent} moment={moment} />
         <div style={{ fontFamily: FONT_DISPLAY, fontSize: 25, fontWeight: 700, lineHeight: 1.15, margin: '16px 0 10px' }}>{moment.title}</div>
       </>)}
@@ -415,7 +419,7 @@ export function BigMoment({ moment, look, onClose }) {
           it from the verdict — so this must not assume they are there. It crashed the modal
           outright the first time a film opened. See systems/career/release.js. */}
       {/* The column and the room saw different films. career/release.js splitLine */}
-      {moment.id === 'verdict' && moment.split && (<div style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 8px', padding: '8px 11px', borderRadius: 9, background: theme.panel2, border: `1px solid ${theme.gold}44`, color: theme.gold }}>{moment.streaming ? '📱' : '🎟'} {moment.split}</div>)}
+      {!theatrical && moment.id === 'verdict' && moment.split && (<div style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 8px', padding: '8px 11px', borderRadius: 9, background: theme.panel2, border: `1px solid ${theme.gold}44`, color: theme.gold }}>{moment.streaming ? '📱' : '🎟'} {moment.split}</div>)}
       {/* The first night and the last one. A season is two numbers, and the gap between
           them is the season itself. career/chapter.js retentionLine */}
       {moment.id === 'verdict' && moment.retention && (<div style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 8px', padding: '8px 11px', borderRadius: 9, background: theme.panel2, border: `1px solid ${theme.line}`, color: theme.text }}>📈 {moment.retention}</div>)}
@@ -432,14 +436,14 @@ export function BigMoment({ moment, look, onClose }) {
           <Figure label="For the platform" value={moment.streaming.outcome} accent={accent} />
         </div>
       )}
-      {(moment.id === 'premiere' || moment.id === 'verdict') && moment.score != null && moment.money && !moment.streaming && (
+      {!theatrical && (moment.id === 'premiere' || moment.id === 'verdict') && moment.score != null && moment.money && !moment.streaming && (
         <div style={{ display: 'flex', gap: 8, margin: '0 0 12px' }}>
           <Figure label="Score" value={`${moment.score}/10`} accent={accent} />
           <Figure label={String(moment.money).includes('watching') ? 'Audience' : 'Box office'}
             value={String(moment.money).replace(' at the box office', '').replace(' watching', '')} accent={accent} />
         </div>
       )}
-      {moment.id === 'verdict' && moment.reviews && <Reviews page={moment.reviews} accent={accent} />}
+      {!theatrical && moment.id === 'verdict' && moment.reviews && <Reviews page={moment.reviews} accent={accent} />}
       {moment.id === 'yearbook' && moment.sections && (
         <div style={{ margin: '0 0 12px', textAlign: 'left' }}>
           {moment.sections.map((sec, si) => (<div key={si} style={{ marginBottom: 10 }}>
@@ -489,10 +493,10 @@ export function BigMoment({ moment, look, onClose }) {
           <Figure label={moment.frozen ? 'Still to shoot' : 'Months gone'} value={`${moment.months} mo`} accent={accent} />
         </div>
       )}
-      <div style={{ fontSize: 13.5, color: theme.muted, lineHeight: 1.6, marginBottom: 20, whiteSpace: 'pre-line' }}>{moment.body}</div>
+      {!theatrical && <div style={{ fontSize: 13.5, color: theme.muted, lineHeight: 1.6, marginBottom: 20, whiteSpace: 'pre-line' }}>{moment.body}</div>}
       <button onClick={onClose} style={{ width: '100%', border: 'none', borderRadius: 12, padding: '13px', fontSize: 14, fontWeight: 800, cursor: 'pointer',
         background: `linear-gradient(160deg,${theme.accent},${theme.accent2})`, color: theme.warm ? '#1a1206' : '#fff' }}>
-        {moment.id === 'premiere' && moment.tv ? 'Switch it off' : moment.id === 'premiere' && moment.festival ? (moment.result === 'unsold' ? 'Fly home' : 'Take the call') : CTA[moment.id] || (good ? 'Take it in' : 'Face it')}
+        {theatrical ? 'Continue' : moment.id === 'premiere' && moment.tv ? 'Switch it off' : moment.id === 'premiere' && moment.festival ? (moment.result === 'unsold' ? 'Fly home' : 'Take the call') : CTA[moment.id] || (good ? 'Take it in' : 'Face it')}
       </button>
     </div>
   </div>);
@@ -500,7 +504,7 @@ export function BigMoment({ moment, look, onClose }) {
 
 // The review page: a grade, what the audience thought, what the critics did, and the
 // quotes with their stars. Built by systems/world/critics.js from what the film was.
-export function Reviews({ page, accent, compact }) {
+export function Reviews({ page, accent, compact, averageLabel = 'Critics' }) {
   if (!page) return null;
   const star = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
   return (<div style={{ textAlign: 'left', margin: compact ? '6px 0 0' : '0 0 12px' }}>
@@ -508,7 +512,7 @@ export function Reviews({ page, accent, compact }) {
       <Figure label="Kinomark" value={page.grade} accent={accent} />
       <Figure label="Audience" value={page.audience.toFixed(1)} accent={theme.good} />
       {/* In stars, because that is what it is: the named critics below, averaged (critics.js). */}
-      <Figure label="Critics" value={criticStars(page.critics)} note={`of 5 · ${page.reviews.length} reviews`} accent={theme.gold} />
+      <Figure label={averageLabel} value={criticStars(page.critics)} note={`of 5 · ${page.reviews.length} reviews`} accent={theme.gold} />
     </div>}
     {page.reviews.map((r, i) => (<div key={i} style={{ padding: '7px 0', borderTop: `1px solid ${theme.line}` }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
