@@ -352,7 +352,8 @@ export function askProduction(s, setId, id) {
     addTimeline(s, out); s.lastEvent = out; return { ok: false, say: out };
   }
   p.lostBonus = true;   // the schedule bonus is for keeping the agreed dates (contract.js)
-  if (id === 'lighter') { p.light = true; p.monthsLeft += Math.ceil((p.monthsLeft || 0) * 0.4); }
+  // A lighter schedule is one you asked for, so the date they agreed moves with it (contract.js hard out).
+  if (id === 'lighter') { const more = Math.ceil((p.monthsLeft || 0) * 0.4); p.light = true; p.monthsLeft += more; if (p.wrapBy != null) p.wrapBy += more; }
   if (id === 'early') { p.monthsLeft = Math.max(1, Math.ceil((p.monthsLeft || 0) / 2)); s.strain = clamp((s.strain || 0) + 6); p.meter = clamp((p.meter || 0) - rint(3, 6)); }
   if (id === 'postpone') { p.heldUntil = now(s) + 2; p.heldFor = 'postponed'; p._postponed = (p._postponed || 0) + 1; }
   const yes = {

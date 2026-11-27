@@ -39,9 +39,12 @@ export const isShort = (p) => (((p && p.months) || 1) <= SHORT_MONTHS);
 // The slots. An exclusive contract takes all three; everything else takes one.
 export function slotsUsed(s) { return sets(s).reduce((n, p) => n + (p.exclusive ? MAX_SETS : 1), 0); }
 export function slotsFree(s) { return Math.max(0, MAX_SETS - slotsUsed(s)); }
+// The sets you are actually on. One they are finishing without you — your last scenes cut, or a hard
+// out (career/contract.js) — is still on the list until it wraps, and it does not need you or a slot.
+const onSets = (s) => sets(s).filter((p) => !p.cutShort);
 // Whether another set fits — the room, the contract, and whether they would let you.
 export function canTakeSet(s, offer) {
-  const all = sets(s);
+  const all = onSets(s);
   if (!all.length) return { ok: true };
   const ex = all.find((p) => p.exclusive);
   if (ex) return { ok: false, why: `"${ex.title}" is exclusive — nothing else until you wrap.`, until: ex };
@@ -51,7 +54,10 @@ export function canTakeSet(s, offer) {
   // Only the long shoots count against your standing: a short on the side is nobody's business.
   const long = all.filter((p) => !isShort(p)).length;
   const need = SET_RESPECT[long] || 0;
-  if ((s.respect || 0) < need) return { ok: false, why: `A ${long === 1 ? 'second' : 'third'} set at once needs respect ${need} — you are at ${Math.round(s.respect || 0)}. They will wait until you wrap.`, until: shortest(all), respect: need };
+  // A paper already signed keeps the standing it was signed at: a fall since then is a rule for the
+  // next offers, not a reason to take back the ones you have (Maxi + ChatGPT, 27 Nov).
+  const standing = Math.max(s.respect || 0, offer && offer.signed ? (offer.signedRespect || 0) : 0);
+  if (standing < need) return { ok: false, why: `A ${long === 1 ? 'second' : 'third'} set at once needs respect ${need} — you are at ${Math.round(s.respect || 0)}. They will wait until you wrap.`, until: shortest(all), respect: need };
   return { ok: true };
 }
 // What the sets beyond the first cost you in energy, in whole-set units: a long set is
@@ -65,7 +71,7 @@ function shortest(all) { return all.slice().sort((a, b) => left(a) - left(b))[0]
 function longest(all) { return all.slice().sort((a, b) => left(b) - left(a))[0]; }
 // Months until a set frees up for `offer` — for the calendar and the contract.
 export function monthsUntilFree(s, offer) {
-  const all = sets(s);
+  const all = onSets(s);
   if (canTakeSet(s, offer).ok) return 0;
   // A set can wrap without making room: after the short one ends, standing may still
   // keep the next set out. Find the first wrap boundary at which the offer actually fits.
@@ -80,11 +86,11 @@ export function monthsUntilFree(s, offer) {
 
 export function setThatFrees(s, offer) {
   const wait = monthsUntilFree(s, offer);
-  return sets(s).filter((p) => left(p) <= wait).sort((a, b) => left(b) - left(a))[0] || null;
+  return onSets(s).filter((p) => left(p) <= wait).sort((a, b) => left(b) - left(a))[0] || null;
 }
 
 export function setToWalkOff(s, offer) {
-  const all = sets(s);
+  const all = onSets(s);
   for (const p of all) {
     const remaining = all.filter((x) => x !== p);
     const future = { ...s, productions: remaining, production: remaining[0] || null };

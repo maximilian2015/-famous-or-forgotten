@@ -16,7 +16,7 @@ import { callTheRoom, standoff, canBeWrittenOut, writeOut } from './standoff.js'
 import { negotiationFor, reachOf } from './negotiate.js';
 import { acceptOffer, declineOffer } from './offers.js';
 import { canTakeSet, monthsUntilFree, sets, setThatFrees, setToWalkOff } from '../../engine/sets.js';
-import { walkOffSet } from './production.js';
+import { walkOffSet, leaveOnHardOut } from './production.js';
 import { loseContinuation } from './continuation.js';
 import { recordPassed } from '../meta/passed.js';
 import { paid } from './agent.js';
@@ -465,6 +465,21 @@ export function contractsTick(s) {
   // still not free two months after they expected you, they stop waiting and recast. The
   // shaky picture you stayed on is what cost you the one they were holding.
   for (const o of [...(s.offers || [])]) {
+    // A month before its first day: the shoot you are on will still be running, past the date it
+    // agreed — so on that day you leave it, unless you would rather stay (the hard out above).
+    const ahead = o.signed && (o.startAt || 0) - 1 === now && o._hardOutWarned !== now ? hardOutAhead(s, o, now) : null;
+    if (ahead) {
+      o._hardOutWarned = now;
+      const t0 = String(o.projectTitle || 'it').replace('⭐ ', '');
+      const dir = ((ahead.crew || [])[0] || {}).name;
+      addTimeline(s, `"${ahead.title}" is running past the date it agreed. "${t0}" starts in ${MON[(o.startAt || 0) % 12]}, and your paper lets you go then.`);
+      sendMail(s, { from: `${studioOf(o)} · business affairs`, subj: `"${t0}" — your first day, and "${ahead.title}"`, tag: 'contract', kind: 'contract',
+        body: `We start "${t0}" in ${MON[(o.startAt || 0) % 12]}, as agreed. We understand "${ahead.title}" is still shooting past the date it gave you. Your contract with them ends at that date, and ours begins at ours.`,
+        note: `If you go, "${ahead.title}" finishes your part without you: the rest of your fee is paid, nobody holds it against you${dir ? `, and ${dir} will mind` : ''}. If you stay to the end, "${t0}" holds your part two months past its date and no longer.`,
+        offerId: o.id,
+        cta: [{ label: `Go to "${t0}" as signed`, fx: {}, reply: `As the paper says. You leave "${ahead.title}" the day "${t0}" starts.` },
+          { label: `Stay on "${ahead.title}"`, stay: true, offerId: o.id, setId: ahead.id, hint: `"${t0}" waits two months past its date. If you are still there, they recast.` }] });
+    }
     // One month before they give up: the phone call you get in real life.
     if (o.signed && !canTakeSet(s, o).ok && (o.startAt || 0) + 1 === now && o._warned !== now) {
       o._warned = now;
@@ -488,6 +503,8 @@ export function contractsTick(s) {
     }
     if (!o.signed || (o.startAt || 0) + 2 > now || canTakeSet(s, o).ok) continue;
     const title = String(o.projectTitle || 'it').replace('⭐ ', '');
+    // Said on the night, in so many words: which shoot kept you, and whose doing that was.
+    const why = whyItWent(s, o);
     s.offers = s.offers.filter((x) => x.id !== o.id);
     s.inbox = (s.inbox || []).filter((m) => m.offerId !== o.id);
     // Pay-or-play, which is the entire reason anybody negotiates for it and which this path
@@ -512,7 +529,10 @@ export function contractsTick(s) {
     sendMail(s, { from: `${studioOf(o)} · business affairs`, subj: `Re: "${title}"`, tag: 'contract', kind: 'contract',
       body: `We held ${title} for you until ${MON[(o.startAt || now) % 12]} and two months beyond. With no release date from your current production we have had to cast elsewhere. We regret it.`,
       cta: [{ label: 'Delete', fx: {}, reply: 'They waited. Not forever.' }] });
-    (s.moments = s.moments || []).push({ id: 'contract', kind: 'bad', title, lines: ['Schedule — they could not wait any longer'], body: `They held the part past the date on the paper. Your other set ran over, and a production cannot wait for a release date nobody will give. It went to somebody who was free.`, walked: true });
+    // The old line said "your other set ran over" whatever had happened. A set that ran over is now a
+    // hard out and never reaches this; what does is said as it was (whyItWent above), and the money too.
+    (s.moments = s.moments || []).push({ id: 'contract', kind: 'bad', title, lines: ['Schedule — they could not wait any longer'],
+      body: `They held the part two months past the date on the paper. ${why} A production cannot wait for a date nobody will give, so it went to somebody who was free.${o.payOrPlay && (o.salary || 0) > 0 ? ' Your pay-or-play clause paid the fee in full anyway.' : ' There was no pay-or-play clause in this paper, so nothing is paid.'}`, walked: true });
   }
   for (const o of (s.offers || [])) {
     const k = o.contract; if (!k || !k.sent || k.sent >= now) continue;
@@ -678,6 +698,10 @@ export function signContract(s, id) {
   if (ep && ep.value !== o.episodes) { o.months = Math.max(1, Math.round((o.months || 1) * ep.value / Math.max(1, o.episodes))); o.episodes = ep.value; o.salary = (o.episodeFee || 0) * ep.value; }
   o.signed = true;
   const now = (s.year || 0) * 12 + (s.month || 0);
+  // What the paper was signed on: the standing that let you take it (engine/sets.js canTakeSet keeps
+  // it for this paper whatever happens to your standing later) and the month, so a set you took after
+  // it can be told from one it was signed around (startSigned's hard out, contractsTick's reasons).
+  o.signedRespect = Math.round(s.respect || 0); o.signedAt = now;
   const title = String(o.projectTitle || 'it').replace('⭐ ', '');
   // Held for you, by agreement — after your current shoot. It waits in Messages, signed,
   // and starts itself the month the set is free. Only a held part ever waits (see above).
@@ -711,7 +735,15 @@ export function startSigned(s) {
   // that could not start, and start a month before the studio's date besides.
   const due = (s.offers || []).filter((x) => x.signed && (x.startAt || 0) <= now).sort((a, b) => (a.startAt || 0) - (b.startAt || 0));
   for (const o of due) {
-    if (!canTakeSet(s, o).ok) continue;
+    if (!canTakeSet(s, o).ok) {
+      // The day it starts, and a shoot that ran past its own date is in the way: you leave it, as
+      // the paper allows. Only on the day — a paper still waiting after it is waiting by your choice.
+      const p = (o.startAt || 0) === now ? hardOutFrom(s, o) : null;
+      if (!p) continue;
+      leaveOnHardOut(s, p, String(o.projectTitle || 'it').replace('⭐ ', ''));
+      s.lastEvent = `Your hard out. "${p.title}" ran past the date it agreed, and "${String(o.projectTitle || 'it').replace('⭐ ', '')}" starts today, so you go — as the paper says. They finish your part without you; the rest of the fee is paid.`;
+      if (!canTakeSet(s, o).ok) continue;
+    }
     acceptOffer(s, o.id);
     // It only stops waiting when it actually started. acceptOffer refuses a month you
     // cannot be insured on a set, and clearing the flag first stranded the paper for good.
@@ -719,4 +751,58 @@ export function startSigned(s) {
     o.waitsForWrap = true;
   }
   return s;
+}
+
+// ── a hard out ────────────────────────────────────────────────────────────────
+// Maxi, a third time at a part that walked: "we signed the contract — why did it go?" And ChatGPT,
+// reviewing the answer: a later contract does not cancel an earlier one by itself, but a studio that
+// runs past the date it agreed cannot hold you past it either. So, 27 Nov:
+//   · a shoot that ran past its own date (its wrapBy, which moves only for delays that were yours)
+//     lets a paper you signed take you away from it on the paper's first day (startSigned);
+//   · a shoot you took after signing, or one that was always going to run past the date, is your
+//     doing: the paper waits two months and goes, the old way (contractsTick);
+//   · standing lost since signing takes nothing back (engine/sets.js canTakeSet);
+//   · staying where you are is yours to choose, a month ahead, and then the paper is at risk.
+// The shoot you leave goes on without you (production.js leaveOnHardOut); nobody's dates move.
+const blocks = (s, o, p) => {
+  const rest = sets(s).filter((x) => x !== p && !x.cutShort);
+  return canTakeSet({ ...s, productions: rest, production: rest[0] || null }, o).ok;
+};
+export function hardOutFrom(s, o) {
+  if (!o || !o.signed) return null;
+  const at = o.startAt || 0;
+  return sets(s).find((p) => !p.cutShort && o.stayOn !== p.id && p.wrapBy != null && p.wrapBy <= at && blocks(s, o, p)) || null;
+}
+// A month ahead: the shoot that will still be running on the paper's first day and that you could
+// leave for it. Read off where the shoot is now; it can still finish in time, and then nothing happens.
+function hardOutAhead(s, o, now) {
+  const at = o.startAt || 0;
+  return sets(s).find((p) => !p.cutShort && o.stayOn !== p.id && p.wrapBy != null && p.wrapBy <= at
+    && now + (p.prepLeft || 0) + (p.monthsLeft || 0) > at && blocks(s, o, p)) || null;
+}
+// "Stay on it" — the letter's second button, dispatched from Email.jsx like the push letter's.
+export function answerStayMail(s, mailId) {
+  const m = (s.inbox || []).find((x) => x.id === mailId); if (!m) return s;
+  const c = (m.cta || []).find((x) => x.stay) || {};
+  const o = (s.offers || []).find((x) => x.id === (c.offerId || m.offerId));
+  const p = sets(s).find((x) => x.id === c.setId);
+  s.inbox = (s.inbox || []).filter((x) => x.id !== mailId);
+  if (!o || !p) { s.lastEvent = 'That is settled already, one way or the other.'; return s; }
+  o.stayOn = p.id;
+  const t0 = String(o.projectTitle || 'it').replace('⭐ ', '');
+  addTimeline(s, `You stay on "${p.title}". "${t0}" waits for you — two months past its date, and no longer.`, true);
+  s.lastEvent = `You stay on "${p.title}" and see it through. "${t0}" will hold the part to ${MON[((o.startAt || 0) + 2) % 12]}; if you are still there, they cast somebody else.`;
+  return s;
+}
+// Why a paper you signed went to somebody else, said on the night it goes (contractsTick).
+function whyItWent(s, o) {
+  const at = o.startAt || 0;
+  const stayed = o.stayOn ? sets(s).find((p) => p.id === o.stayOn) : null;
+  if (stayed) return `You chose to stay on "${stayed.title}" and see it through.`;
+  const p = sets(s).find((x) => !x.cutShort && blocks(s, o, x)) || sets(s).find((x) => !x.cutShort) || null;
+  if (!p) return 'You were not free on the day.';
+  if (p.exclusive) return `"${p.title}" is exclusive, and it was still shooting.`;
+  if (o.signedAt != null && p.startedAt != null && p.startedAt > o.signedAt) return `You took "${p.title}" after you had signed this one, and it was still shooting.`;
+  if (p.wrapBy != null && p.wrapBy > at) return `"${p.title}" was always going to run past the date — the months it waited for you moved its end.`;
+  return `You were still on "${p.title}".`;
 }

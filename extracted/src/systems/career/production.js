@@ -179,6 +179,10 @@ export function startProduction(s, offer) {
     // The contract. Preparation is months on the calendar before the first day; an
     // exclusive shoot takes your Saturdays too; points pay out when the run closes.
     prepLeft: offer.prep || 0, prep: offer.prep || 0, exclusive: !!offer.exclusive, backend: offer.backend || 0,
+    // The month it agreed to be done with you by, and the month it started. The date moves only for
+    // the delays that were yours (a month you were off, a lighter schedule you asked for); a shoot
+    // still running past it has run over, and a paper you signed may leave it (contract.js hard out).
+    startedAt: monthKey(s), wrapBy: monthKey(s) + (offer.prep || 0) + (offer.months || 1),
     ...tvTermsOf(offer),
     story: offer.story || null,   // a career story this shoot belongs to (stories.js)
     // The kinds of paper (contract.js): the network's options and your exit, pay-or-play,
@@ -292,6 +296,24 @@ export function walkOffSet(s, setId, forTitle) {
     const k = (s.people || []).find((x) => x.name === lead.name); if (k) { k.cold = true; k.relationship = Math.min(k.relationship || 0, 10); }
   }
   addTimeline(s, `Walked off "${p.title}"${forTitle ? ` for "${forTitle}"` : ''}. They recast within the week. Everybody heard.`, true);
+  return s;
+}
+// Your hard out (career/contract.js startSigned; Maxi + ChatGPT, 27 Nov): this shoot ran past the date
+// it agreed, and a picture you signed starts today. You leave on the paper's terms, which is not a
+// walk-off: nobody recasts you, nothing is said against you and your standing does not move. The
+// studio finishes without you, the way it does when it cuts your last scenes (life/burnout.js 'cut'):
+// what is left of your part is shot with a double or dropped, the picture is a little rougher for
+// it, it wraps next month and opens as any picture does, with your name on it. The fee was for the
+// months they agreed, so the rest of it is paid today. The director minds.
+export function leaveOnHardOut(s, p, forTitle) {
+  const owed = Math.max(0, (p.salary || 0) - (p.paid || 0));
+  if (owed > 0) paid(s, owed, `"${p.title}" — the rest of the fee, on your hard out`);
+  p.paid = (p.paid || 0) + owed; p.feeSettled = true;
+  p.cutShort = true; p.hardOut = forTitle || true; p.prepLeft = 0; p.monthsLeft = 1;
+  p.meter = clamp((p.meter || 0) - rint(3, 6));
+  const lead = (p.crew || [])[0];
+  if (lead) lead.bond = clamp((lead.bond ?? 50) - rint(8, 12));
+  addTimeline(s, `Your hard out: you left "${p.title}" for "${forTitle}", as the paper said. They finish your part without you${lead && lead.name ? `, and ${lead.name} is not pleased` : ''}.`);
   return s;
 }
 // A month's rehearsal is worth a lot the first time and less each time after. Six goes at
@@ -449,6 +471,8 @@ export function productionTick(s) {
   for (const p of [...sets(s)]) tickSet(s, p);
 }
 function tickSet(s, p) {
+  // A shoot from before the date was kept on it agrees to finish when it then planned to.
+  if (p.wrapBy == null) p.wrapBy = monthKey(s) + (p.prepLeft || 0) + (p.monthsLeft || 0);
   // Preparation: the body, the accent, the stunts. Unpaid, and the set opens better for it.
   if ((p.prepLeft || 0) > 0) {
     p.prepLeft -= 1;
@@ -463,6 +487,7 @@ function tickSet(s, p) {
   const held = (p.heldUntil || 0) > (s.year || 0) * 12 + (s.month || 0);
   if (!p.cutShort && (held || (s.illness && s.illness.freezes) || (s.burnout && s.burnout.rest && s.burnout.left > 0))) {
     p.paused = (p.paused || 0) + 1;
+    p.wrapBy = (p.wrapBy ?? monthKey(s)) + 1;   // the schedule waited for you: the date waits too
     if (p.paused === 1 && p.heldFor !== 'postponed') addTimeline(s, `${p.title} is on hold while you recover.`, true);
     return;
   }
@@ -550,8 +575,11 @@ function tickSet(s, p) {
   // the longer shoot — it used to pay every extra month on top, so asking for less work paid more.
   const perMonth = p.light ? Math.round(Math.max(0, (p.salary || 0) - (p.paid || 0)) / Math.max(1, p.monthsLeft + 1))
     : Math.round((p.salary || 0) / Math.max(1, p.months || 1));
-  p.paid = (p.paid || 0) + perMonth;
-  if (perMonth > 0) paid(s, perMonth, `"${p.title}" — month ${(p.months - p.monthsLeft)}`);
+  // A hard out paid the rest of the fee the day you left (leaveOnHardOut); nothing more is owed.
+  if (!p.feeSettled) {
+    p.paid = (p.paid || 0) + perMonth;
+    if (perMonth > 0) paid(s, perMonth, `"${p.title}" — month ${(p.months - p.monthsLeft)}`);
+  }
   if (p.monthsLeft > 0) {
     // The money can walk at any point up to the last day, but you are paid for the days
     // you actually worked — so this is rolled AFTER the month is paid. Rolling it first
