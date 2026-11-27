@@ -141,10 +141,15 @@ const MUSCLE = { blockbuster: 86, feature: 52, prestige: 30, indie: 20, festival
 // between famous and very famous sells almost no extra tickets: fifty to eighty is worth a
 // great deal, eighty to ninety-seven is worth very little and costs a fortune.
 const DRAW_W = [1, 0.55, 0.25, 0.12];
+const DRAW_EXP = 0.82;
 export function castDraw(names) {
   return (names || []).filter((n) => n > 0).sort((x, y) => y - x)
-    .reduce((n, f, i) => n + Math.pow(f, 0.82) * (DRAW_W[i] ?? 0.05), 0);
+    .reduce((n, f, i) => n + Math.pow(f, DRAW_EXP) * (DRAW_W[i] ?? 0.05), 0);
 }
+// A name people have seen too much of this year draws `k` of what it would (career/overexposure.js).
+// castDraw counts a name as fame^0.82, so the fame it is handed is k^(1/0.82) of yours — your share of
+// the draw, and nobody else's on the poster.
+export const nameFame = (fame, k = 1) => (fame || 0) * Math.pow(Math.max(0, k), 1 / DRAW_EXP);
 
 // ── 1. DEMAND ─────────────────────────────────────────────────────────────────
 // Quality is deliberately absent. Nobody has seen the film. If anything in here moved with how
@@ -199,7 +204,8 @@ export function demandCore({ scale, genre, cast = [], appetite = 1, campaignTier
 export function demandFor(s, rel) {
   return demandCore({
     scale: rel.scale, genre: rel.genre,
-    cast: [s.fame || 0, rel.withFame || 0],
+    // Your name, less what a year with too much of you in it has taken off it (release.js open sets it).
+    cast: [nameFame(s.fame || 0, rel._everywhere ? rel._everywhere.k : 1), rel.withFame || 0],
     appetite: appetiteFor(s, rel.genre, rel.scale),
     campaignTier: rel.campaignTier, budget: rel.budget ?? null,
     part: rel.part || 1, lastRating: rel.lastRating, appealMod: rel.appealMod,

@@ -10,6 +10,7 @@ import { phoneGone } from '../../systems/social/night.js';
 import { acceptOffer } from '../../systems/career/offers.js';
 import { PassControl } from '../../ui/components/PassControl.jsx';
 import { clauseBlocks } from '../../systems/career/endorsement.js';
+import { crowdFor } from '../../systems/career/overexposure.js';
 import { contractStatus } from '../../systems/career/standoff.js';
 import { hotGenre } from '../../systems/meta/news.js';
 import { agentLine, fireAgent } from '../../systems/career/agent.js';
@@ -106,6 +107,12 @@ export function Messages({ g }) {
         {(() => { const hit = clauseBlocks(g, o); if (!hit) return null;
           return (<div style={{ fontSize: 11.5, color: theme.bad, lineHeight: 1.45, marginTop: 5, padding: '7px 9px', borderRadius: 9, background: 'rgba(255,141,158,.1)' }}>
             📄 {hit.line}
+          </div>); })()}
+        {/* Too much of you in one year (career/overexposure.js) — said here, before you sign, and not
+            only on the night it opens. */}
+        {!o.signed && (() => { const c = crowdFor(g, o); if (!c) return null;
+          return (<div style={{ fontSize: 11.5, color: theme.gold, lineHeight: 1.45, marginTop: 5, padding: '7px 9px', borderRadius: 9, background: 'rgba(255,209,102,.1)' }}>
+            🎞 {c.line}
           </div>); })()}
         {/* Maxi: "write down who they are proposing you play and a couple of lines of the
             plot." career/script.js puts both on every offer, wherever it came from. */}

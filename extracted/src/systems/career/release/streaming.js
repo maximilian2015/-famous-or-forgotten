@@ -6,7 +6,7 @@
 import { getProject } from '../project.js';
 import { platformById, platformOfKind, dropSeason, dropFilm, isPlatformFilm } from '../streaming.js';
 import { planEpisodeCost } from '../budget.js';
-import { wordFor, castDraw } from './theatrical.js';
+import { wordFor, castDraw, nameFame } from './theatrical.js';
 
 // ── a platform's season (Streaming V1) ────────────────────────────────────────
 // Four weeks to the number the platform judges, and a month of the tail after it.
@@ -43,7 +43,9 @@ export function dropPlatformFilm(s, rel, talk) {
   const platform = platformById(s, pr.platformId || rel.platformId) || platformOfKind(s, 'library');
   const root = partRoot(rel.title);
   const prev = (rel.part || 1) > 1 ? (s.filmography || []).find((c) => isPlatformFilm(c) && (c.part || 1) === rel.part - 1 && partRoot(c.title) === root) : null;
-  const names = rel.tier === 'supporting' ? [Math.max(HOUSE_LEAD, rel.withFame || 0), s.fame || 0] : [s.fame || 0, rel.withFame || 0];
+  // A face on a thumbnail people have seen too much of this year brings fewer of them (career/overexposure.js).
+  const names = rel.tier === 'supporting' ? [Math.max(HOUSE_LEAD, rel.withFame || 0), s.fame || 0]
+    : [nameFame(s.fame || 0, rel._everywhere ? rel._everywhere.k : 1), rel.withFame || 0];
   const drop = dropFilm({ platform, genre: rel.genre, rating: rel.rating || 0, word: wordFor(rel),
     crowd: rel.reception != null ? rel.reception : (rel.rating || 50), hype: (talk && talk.hype) || 0, draw: castDraw(names),
     budget: Number.isFinite(rel.budget) ? rel.budget : (pr.budget || 0), price: Number.isFinite(rel.price) ? rel.price : null,

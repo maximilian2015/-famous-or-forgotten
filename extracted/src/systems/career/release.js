@@ -17,7 +17,8 @@ import { markReleased } from '../../engine/economy.js';
 import { maybeContinue, streamingRenewal, platformFilmSequel } from './franchise.js';
 import { getProject } from './project.js';
 import { recordPosterArt } from './poster-art.js';
-import { isFilmScale as isFilm } from './scale.js';
+import { isFilmScale as isFilm, POST_MONTHS } from './scale.js';
+import { everywhereFor, everywhereSay, yourFilm } from './overexposure.js';
 import { fameFromViews, hypeFor, OUTCOME_WORD, FILM_WEEKS, filmFame } from './streaming.js';
 import { tvTermsOf } from './terms.js';
 import { appealShift } from './story.js';
@@ -43,11 +44,8 @@ export { againstYou, agentCost, answerFestival, answerFestMail, APPEAL, asOldTra
 
 const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
 
-// How long a thing sits between the last day of shooting and opening night.
-const POST_MONTHS = {
-  oneoff: [1, 2], small: [2, 4], indie: [4, 8], festival: [3, 7], episode: [2, 5],
-  recurring: [2, 4], prestige: [4, 7], feature: [5, 9], blockbuster: [7, 12],
-};
+// How long a thing sits between the last day of shooting and opening night. The table is in
+// scale.js, so the forecast on an offer (career/overexposure.js) reads the same months.
 export function postProduction(scale) {
   const span = POST_MONTHS[scale] || [3, 6];
   return rint(span[0], span[1]);
@@ -223,6 +221,8 @@ export function premiereCard(s, rel, talk) {
     card.tonight.push({ k: 'talk', t: talk.source === 'scandal' ? 'The talk about you this month is a scandal. That does not sell a ticket.'
       : 'Everybody is talking about you this month.' });
   }
+  // A year with too much of you in it, or another of yours the same month (career/overexposure.js).
+  (everywhereSay(rel._everywhere, s.name) || { tonight: [] }).tonight.forEach((t, i) => card.tonight.push({ k: 'everywhere' + i, t }));
   // A sequel, from the part before it and nothing else: which part, how long ago, how the room took it.
   const prev = film ? previousPart(s, rel) : null;
   if (prev) {
@@ -373,6 +373,10 @@ export function releaseTick(s) {
   const due = (s.releases || []).filter((r) => r.due <= now);
   if (!due.length) return s;
   s.releases = (s.releases || []).filter((r) => r.due > now);
+  // Two of yours in one month split the people who come for you (career/overexposure.js): counted
+  // here, before any of them opens, with any of yours that already opened this month.
+  const mine = due.filter(yourFilm).length + (s.filmography || []).filter((c) => yourFilm(c) && c.openedAt === now).length;
+  for (const rel of due) rel._sameMonth = yourFilm(rel) ? mine : 1;
   for (const rel of due) open(s, rel);
   return s;
 }
@@ -407,6 +411,10 @@ function open(s, rel) {
   // A film in cinemas. A platform's film is a film to the critics and the crowd, and not to the money.
   const film = isFilm(rel.scale) && !rel.streaming;
   const platformFilm = isFilm(rel.scale) && !!rel.streaming;
+  // Too much of you this year, or another of yours opening the same month (career/overexposure.js):
+  // read before the money by demandFor and dropPlatformFilm, and tonight by the card. A festival
+  // picture nobody bought is not in front of anybody.
+  rel._everywhere = (film || platformFilm) && !(fest && fest.result === 'unsold') ? everywhereFor(s, rel, rel._sameMonth || 1) : null;
   // What it will end up taking. The player does not see this number yet — it arrives a
   // few thousand at a time, week by week, which is how anybody actually experiences it.
   // A later season opens on a name people know: a tenth more, before anybody has seen it.
@@ -481,6 +489,12 @@ function open(s, rel) {
   }
   (s[bucket] = s[bucket] || []).unshift(credit);
   markReleased(s);
+  // And what the trades say about a year with this much of you in it (career/overexposure.js).
+  if (rel._everywhere) {
+    credit.everywhere = { n: rel._everywhere.n, good: rel._everywhere.good, k: rel._everywhere.k, sameMonth: rel._everywhere.sameMonth };
+    const said = everywhereSay(rel._everywhere, s.name);
+    if (said && said.press) addTimeline(s, `"${rel.title}": ${said.press}`, said.bad);
+  }
   // Nobody bought it. Two screenings, a bar, a flight home — and the credit closes tonight,
   // with no run and no numbers. Not a flop: nobody saw it, so nobody can hold it against
   // you. If it was good, the few who did see it remember, and that is worth a little.

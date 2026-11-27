@@ -5,6 +5,7 @@ import { dispatch } from '../../state/store.js';
 import { PassControl } from './PassControl.jsx';
 import { contractFor, markClause, sendContract, signContract, openTalks, proposeStart, earliestStart, askChance, askRound, theShowIsYou, openAsks } from '../../systems/career/contract.js';
 import { STUDIOS } from '../../systems/world/names.js';
+import { crowdFor } from '../../systems/career/overexposure.js';
 import { Diary } from './Diary.jsx';
 
 // The deal, as a document. Cream paper, a letterhead, numbered clauses, a signature line
@@ -88,6 +89,8 @@ export function ContractRoom({ g, onClose }) {
         {o.character && <div style={{ fontSize: 11.5, marginTop: 3 }}>as <b>{o.character.name}</b> — {o.character.what}</div>}
         {o.premise && <div style={{ fontSize: 11, color: P.muted, marginTop: 4, lineHeight: 1.5, fontStyle: 'italic' }}>{o.premise}</div>}
         <div style={{ fontSize: 12, marginTop: 6 }}>{g.name} × {studio}</div>
+        {/* The same warning as the offer card: a year with too much of you in it (career/overexposure.js). */}
+        {!signed && (() => { const c = crowdFor(g, o); return c ? <div style={{ fontSize: 11, color: P.accent, marginTop: 6, lineHeight: 1.45 }}>🎞 {c.line}</div> : null; })()}
         <div style={{ height: 1, background: P.line, margin: '12px 0 4px' }} />
 
         {k.clauses.map((c, i) => {

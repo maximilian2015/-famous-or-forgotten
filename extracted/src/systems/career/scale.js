@@ -7,3 +7,10 @@ export const FILM_SCALES = new Set(['small', 'festival', 'indie', 'feature', 'bl
 export const TV_SCALES = new Set(['episode', 'recurring', 'prestige']);
 export function isFilmScale(scale) { return FILM_SCALES.has(scale); }
 export function isTvScale(scale) { return TV_SCALES.has(scale); }
+// How long a thing sits between the last day of shooting and opening night, in months (release.js
+// postProduction rolls inside it; career/overexposure.js forecasts from the middle of it). Moved here
+// from release.js unchanged; career/story.js still keeps its own mirror of it.
+export const POST_MONTHS = {
+  oneoff: [1, 2], small: [2, 4], indie: [4, 8], festival: [3, 7], episode: [2, 5],
+  recurring: [2, 4], prestige: [4, 7], feature: [5, 9], blockbuster: [7, 12],
+};
