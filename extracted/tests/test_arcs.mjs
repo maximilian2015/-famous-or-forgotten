@@ -7,7 +7,8 @@
 //     those functions is RUN, on a fresh life, both ways for a roll, and what it did is held to
 //     what the screen said — in both directions: nothing said that is not done, nothing done of
 //     any weight that is not said.
-import { ARCS, arcCard, effectTags, checkOdds, resolveArc } from '../src/systems/life/arcs.js';
+import { ARCS, arcCard, effectTags, checkOdds, resolveArc, settleArc } from '../src/systems/life/arcs.js';
+import { openTalk } from '../src/systems/life/talks.js';
 import { YOUTH_EVENTS } from '../src/systems/life/youth.js';
 import { CHAINS } from '../src/systems/meta/stories.js';
 import { ensureWorld, activeActors } from '../src/systems/world/world.js';
@@ -17,7 +18,7 @@ const ok = (n, c, e = '') => { if (!c) { fails++; console.log('FAIL  ' + n + (e 
 const st = (over) => ({ name: 'Mira Vale', ageY: 32, stage: 'career', fame: 45, respect: 20, charisma: 50, confidence: 40, mental: 60, scandal: 0, media: 0, cash: 1000, timeline: [], year: 2058, month: 2,
   production: { id: 'p1', title: 'Glass Harbor', genre: 'Thriller', salary: 400000, meter: 50, monthsLeft: 2, months: 6, crew: [{ name: 'Rosalind Varga', bond: 60 }, { name: 'Theo Lark', bond: 40 }] },
   productions: [], ...over });
-const open = (s, id) => { const a = ARCS.find((x) => x.id === id); const b = a.build(s); s.pendingArc = { id, speaker: b.speaker, text: b.text, choices: b.choices }; return s.pendingArc; };
+const open = (s, id) => { const a = ARCS.find((x) => x.id === id); const b = a.build(s); s.pendingArc = { id, speaker: b.speaker, text: b.text, choices: b.choices, ...(b.happened ? { happened: b.happened } : {}) }; return s.pendingArc; };
 const words = (tags) => tags.map((x) => x.t).join('|');
 
 // ── events: the words are read off the numbers ──────────────────────────────
@@ -47,9 +48,62 @@ const words = (tags) => tags.map((x) => x.t).join('|');
   const s = st({ production: null, fame: 60, respect: 40 }); const card = arcCard(s, open(s, 'sellOut'));
   ok('a brand deal is not on a set', !card.onSet && card.kicker === 'Age 32');
   ok('the money is the money', /\+€80,000/.test(words(card.choices[0].tags)));
-  const b = st({ production: null, mental: 10 }); const burn = arcCard(b, open(b, 'burnout'));
-  ok('resting says two months off, and Mental up a lot', /two months off/.test(words(burn.choices[0].tags)) && /Mental ↑↑/.test(words(burn.choices[0].tags)));
-  ok('getting help says what it costs', /−€3,000/.test(words(burn.choices[2].tags)));
+  ok('the old burnout card is gone: the doctor (burnout.js) is the one door', !ARCS.some((x) => x.id === 'burnout'));
+}
+// ── the three cards redone (Maxi + ChatGPT, 23 Nov) ─────────────────────────
+{
+  // A save with the old drone open: it becomes the conversation, the situation's words kept.
+  const s = st(); s.pendingArc = { id: 'droneOverSet', speaker: 'Paparazzi', text: 'A drone hangs over the lot.', choices: [{ label: 'Ignore it and keep shooting' }, { label: 'Make a scene about privacy' }, { label: 'Play to the camera' }] };
+  settleArc(s);
+  ok('an old drone open in a save becomes the conversation', !!s.pendingArc.talk && !s.pendingArc.choices.length && s.pendingArc.text === 'A drone hangs over the lot.');
+  const m = st({ production: null, fame: 10, filmography: [{ title: 'Night Shift', year: 2050, genre: 'Horror', meme: 2058 }] });
+  m.pendingArc = { id: 'oldFilmMeme', speaker: 'The internet', text: '"Night Shift" is trending.', choices: [{ label: 'Play along with it' }, { label: 'Let it pass' }, { label: 'Say it is not funny' }] };
+  settleArc(m);
+  ok('an old meme open in a save becomes something that happened, about the same film', !!m.pendingArc.happened && !m.pendingArc.choices.length && /Night Shift/.test(m.pendingArc.happened.line) && m.filmography[0].meme === 2058, JSON.stringify(m.pendingArc.happened));
+}
+{
+  // The drone is a conversation (life/talks.js): what wins is who the director is.
+  const run = (trait, a, b, bond = 60) => { const s = st({ production: { ...st().production, crew: [{ name: 'Rosalind Varga', bond, trait }, { name: 'Theo Lark', bond: 40 }] } });
+    s.pendingArc = { id: 'droneOverSet', speaker: 'Paparazzi', text: 'x', choices: [], talk: openTalk(s, 'drone') };
+    const k = s.pendingArc.talk; const ids1 = k.options.map((o) => o.id); resolveArc(s, ids1.indexOf(a));
+    const ids2 = k.options.map((o) => o.id); resolveArc(s, ids2.indexOf(b)); return { s, k, ids1, ids2 }; };
+  const pf = run('perfectionist', 'stop', 'theirs'), dk = run('difficult', 'stop', 'back');
+  ok('the same line wins a perfectionist and loses a difficult one', pf.k.first > 0 && dk.k.first < 0, pf.k.first + ' / ' + dk.k.first);
+  ok('the perfectionist, heard: the scene is safe and they trust you more', pf.s.production.meter === 50 && pf.s.production.crew[0].bond === 63, JSON.stringify(pf.k.done));
+  ok('the difficult one, crossed and then left alone: a few takes lost, no harm done between you', dk.s.production.meter === 48 && dk.s.production.crew[0].bond === 60, JSON.stringify(dk.k.done));
+  const dw = run('difficult', 'keep', 'theirs');
+  ok('read right, the difficult one is the best day of all', dw.s.production.meter === 52 && dw.s.production.crew[0].bond === 66, JSON.stringify(dw.k.done));
+  ok('your lines carry no numbers under them; the second depends on how the first landed', pf.ids1.join() === 'keep,stop,idea' && pf.ids2.join() === 'theirs,crew' && dk.ids2.join() === 'back,insist');
+  const ch = run('chill', 'idea', 'crew');
+  ok('telling the crew warms the crew, and is said at the end', ch.s.production.crew[1].bond === 44 && ch.k.done.words.includes('the crew warms to you'));
+  ok('it ends on what it came to, said once', pf.k.done.words.join() === 'the scene is safe,Rosalind trusts you a little more', pf.k.done.words.join());
+  resolveArc(pf.s, 0); ok('and the last button closes it', pf.s.pendingArc === null);
+  // Insisting is a roll on trust: over many tries, a trusted actor wins it far more often.
+  const wins = (bond) => { let w = 0; for (let i = 0; i < 300; i++) { const r = run('difficult', 'stop', 'insist', bond); if (r.k.score > -2) w++; } return w / 300; };
+  const lo = wins(10), hi = wins(85);
+  ok('insisting lands more often the more they trust you', lo < 0.35 && hi > 0.6, lo.toFixed(2) + ' / ' + hi.toFixed(2));
+}
+{
+  // The meme happens; there is nothing to choose. What it comes to is who you are now (Maxi, 26 Nov).
+  const meme = (over) => { const s = st({ production: null, filmography: [{ title: 'Night Shift', year: 2050, genre: 'Horror', verdict: 'bomb' }], ...over }); return { s, a: open(s, 'oldFilmMeme') }; };
+  { const { s, a } = meme({ fame: 10 });
+    ok('nothing to choose', a.choices.length === 0 && !!a.happened);
+    resolveArc(s, 0);
+    ok('a name nobody knew: more people know it, the phone rings more, standing untouched', s.fame === 12 && s.media === 25 && s.hypeSource === 'viral' && s.respect === 20 && s.pendingArc === null, `${s.fame} ${s.media} ${s.hypeSource} ${s.respect}`);
+    ok('said in words, once', a.happened.words.join() === 'more people know your name,for a few months, the phone rings more', a.happened.words.join()); }
+  { const { s, a } = meme({ fame: 10, peakFame: 70 }); resolveArc(s, 0);
+    ok('a name people had forgotten: they ask where you went', /where you went/.test(a.happened.line) && s.fame === 13 && s.media === 30, `${a.happened.line} ${s.fame} ${s.media}`); }
+  { const { s, a } = meme({ fame: 70, respect: 50 }); resolveArc(s, 0);
+    ok('a name everybody knows: no more famous for it, a week of hype', s.fame === 70 && s.media === 15 && /everybody is in on the joke/.test(a.happened.words.join()), `${s.fame} ${s.media}`); }
+  { const { s, a } = meme({ fame: 70, respect: 10 }); resolveArc(s, 0);
+    ok('famous and not respected: the tabloids run it', /tabloids/.test(a.happened.line) && s.media === 25, `${a.happened.line} ${s.media}`); }
+  { const { s, a } = meme({ fame: 10, releases: [{ title: 'Low Tide', due: 2058 * 12 + 4 }, { title: 'Far Off', due: 2058 * 12 + 9 }] });
+    ok('with a picture of yours opening soon, it lands on that one', /"Low Tide" opens in 2 months/.test(a.happened.line) && a.happened.words[0] === '"Low Tide" opens with people talking about you', a.happened.line);
+    resolveArc(s, 0); ok('and its opening reads the hype', s.media === 35, String(s.media)); }
+  { const s = st({ production: null, fame: 10, filmography: [{ title: 'Small Wedding · season 4', year: 2050, genre: 'Romance', season: 4 }] }); const a = open(s, 'oldFilmMeme');
+    ok('a season is quoted as the show', /"Small Wedding"/.test(a.text) && !/season 4/.test(a.text) && /"Small Wedding"/.test(a.happened.line), a.text); }
+  { const { s, a } = meme({ fame: 10, media: 44, hypeSource: 'hit' }); resolveArc(s, 0);
+    ok('already talked about for a hit: a little on top, and the screen does not promise more', s.media === 48 && s.hypeSource === 'hit' && !/phone rings/.test(a.happened.words.join()) && /adds a little/.test(a.happened.words.join()), `${s.media} ${a.happened.words.join(' | ')}`); }
 }
 {
   // Every event and childhood moment: a choice that does something says something, and a roll

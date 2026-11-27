@@ -430,7 +430,7 @@ function open(s, rel) {
   else if (film) rel.finalGross = boxOfficeFor(s, rel);
   // A platform's season: its own audience, judged on its own terms (career/streaming.js).
   else if (rel.streaming) { stream = dropStreaming(s, rel, talk); rel.viewers = stream.views28; }
-  else seasonAudience(s, rel, known);   // a season's first and last night (release/television.js)
+  else seasonAudience(s, rel, known, talk);   // a season's first and last night (release/television.js)
   rel.boxOffice = 0;
   const verdict = stream ? stream.outcome : verdictOf({ ...rel, boxOffice: rel.finalGross || 0 });
 

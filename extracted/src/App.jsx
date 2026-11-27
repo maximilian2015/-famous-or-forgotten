@@ -6,6 +6,8 @@ import { runAction, availableActions } from './systems/career/actions.js';
 import { computeAccess } from './systems/career/access.js';
 import { seeDoctor, treatmentCost, pushThrough, PILLS, usePills, infectionOdds } from './systems/life/health.js';
 import { resolveArc, arcCard } from './systems/life/arcs.js';
+import { TalkScreen } from './ui/components/TalkScreen.jsx';
+import { HappenedScreen } from './ui/components/HappenedScreen.jsx';
 import { arrivalBonus } from './systems/life/money.js';
 import { strainBand } from './systems/life/strain.js';
 import { monthName as returnMonth } from './systems/life/burnout.js';
@@ -124,7 +126,7 @@ export default function App() {
   if (!g.alive) return <EndOfLifeScreen g={g} />;
   if (g.scene) return <SceneModal g={g} />;
   if (liveStandoff(g)) return <RoomModal g={g} />;
-  if (g.pendingArc) return <ArcModal g={g} />;
+  if (g.pendingArc) return g.pendingArc.talk ? <TalkScreen g={g} /> : g.pendingArc.happened ? <HappenedScreen g={g} /> : <ArcModal g={g} />;
   if (showGenres) return <GenreScreen g={g} onBack={() => setShowGenres(false)} />;
   if (showHealth) return <HealthScreen g={g} onBack={() => setShowHealth(false)} />;
   if (showMental) return <MentalScreen g={g} onBack={() => setShowMental(false)} />;

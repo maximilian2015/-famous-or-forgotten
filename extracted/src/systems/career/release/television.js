@@ -1,5 +1,5 @@
 // The television market: who watches a season — what the slot draws, what last season left, how the
-// name and the reviews move it. A season is judged on its audience, not on money (release.js verdictOf
+// name, the talk and the reviews move it. A season is judged on its audience, not on money (release.js verdictOf
 // asks here through tvVerdict). Moved out of release.js unchanged (Media release cleanup, 20 Oct 2026);
 // release.js still exports viewersFor. The theatrical market is release/theatrical.js, streaming
 // release/streaming.js.
@@ -83,13 +83,20 @@ export function tvVerdict(rel) {
 }
 
 // A season's audience, the night it goes out: the first episode and the last (release.js open).
-export function seasonAudience(s, rel, known) {
+// `talk` is what was being said about you that month (release.js open). Being talked about brings
+// people to a first night the way a name they know does, and on television at the same weight as
+// the name (viewersFor's star, fame/250): hype 35 is a seventh more on the first night. The scandal
+// kind brings nobody, the rule the cinema keeps (theatrical.js demandFor). Maxi, 26 Nov, at the
+// meme card that promised a soap its premiere: "the series too". How many of them are still there
+// for the last episode is the season's own business (holdFactor), as it is for everybody else.
+export function seasonAudience(s, rel, known, talk = null) {
+  const talked = talk && talk.source !== 'scandal' ? 1 + (talk.hype || 0) / 250 : 1;
   // Maxi: "how are seasons measured — how many watched at the start and how many at the
   // end, and then they decide whether to renew?" Two numbers, not one. The first night
   // is what the name, the last season and any campaign bought you. What happens between
   // the first episode and the last IS the season, and it is the number the network
   // decides on. See career/chapter.js holdFactor.
-  const open = Math.max(0.1, Math.round(viewersFor(s, rel) * tourMultiplier(rel) * known * remindLift(rel) * 10) / 10);
+  const open = Math.max(0.1, Math.round(viewersFor(s, rel) * tourMultiplier(rel) * known * remindLift(rel) * talked * 10) / 10);
   // A season people enjoy holds its audience whatever the column said about it.
   const liked = 1 + ((rel.reception ?? rel.rating) - (rel.rating || 0)) / 260;
   const end = Math.max(0.1, Math.round(open * holdFactor(rel.rating, rel) * liked * 10) / 10);

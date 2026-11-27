@@ -15,6 +15,9 @@ import { applyBond } from './bonds.js';
 import { makePerson } from './relationships.js';
 import { uid } from '../../engine/id.js';
 import { rollStability } from '../career/stability.js';
+import { addHype, bumpHype } from '../meta/hype.js';
+import { comboOf } from '../../engine/combo.js';
+import { openTalk, talkSay, talkEnd } from './talks.js';
 const clamp = (v) => Math.max(0, Math.min(100, v));
 const stampOf = (s) => (s.year || 0) * 12 + (s.month || 0);
 
@@ -67,6 +70,69 @@ function lookalike(s) {
 // Films of yours three to twenty years old that have not been a cult or a meme already.
 const memeable = (s) => (s.filmography || []).filter((c) => !c.minor && !c.cult && c.meme == null
   && (s.year || 0) - (c.year || 0) >= 3 && (s.year || 0) - (c.year || 0) <= 20);
+// A picture of yours opening within three months, the soonest: what a meme lands on.
+function soonest(s) {
+  const now = stampOf(s);
+  const r = (s.releases || []).filter((x) => x.due > now && x.due - now <= 3 && x.title).sort((a, b) => a.due - b.due)[0];
+  return r ? { title: String(r.title).replace('⭐ ', ''), in: r.due - now } : null;
+}
+// What an old film going round the internet comes to, read off who you are now. Nothing is
+// chosen. It lands through what already exists: a burst of hype of the viral kind (meta/hype.js —
+// it is what makes the phone ring more and a casting read you as a bigger name, and what a
+// picture's first weekend and a season's first night read), and, for a name people did not
+// know or had forgotten, fame.
+// A meme is not a reputation: standing does not move.
+// A season is the show: the internet quotes "Small Wedding", not "Small Wedding · season 4".
+const cleanTitle = (t) => String(t || '').replace(/^⭐\s*/, '').replace(/\s*·\s*season\s+\d+\s*$/i, '').trim();
+function memeOutcome(s, c) {
+  const h = memeBy(s, c);
+  // A burst does not stack on a bigger one (meta/hype.js addHype): somebody already being talked
+  // about for a hit gets a little more on top, and the screen says that, not "the phone rings more".
+  if (h.hype && (s.media || 0) >= h.hype) {
+    h.hype = 0; h.bump = 4;
+    h.words = [...h.words.filter((w) => !/phone rings/.test(w)), 'people were already talking about you; this adds a little'];
+  }
+  return h;
+}
+function memeBy(s, c) {
+  const next = soonest(s); const combo = comboOf(s);
+  const t = cleanTitle(c.title) || 'your first film';
+  const phone = 'for a few months, the phone rings more';
+  if (next) {
+    const when = next.in === 1 ? 'next month' : `in ${next.in} months`;
+    return { fame: (s.fame || 0) >= 55 ? 0 : 1, hype: 35, good: true,
+      line: `"${next.title}" opens ${when}, and the people selling it have the clip in a trailer by Friday. Nobody planned it; everybody will say they did.`,
+      words: [`"${next.title}" opens with people talking about you`, phone] };
+  }
+  if (combo === 'faded' || combo === 'asked' || combo === 'tale') {
+    return { fame: 3, hype: 30, good: true,
+      line: combo === 'tale'
+        ? `Under every repost somebody brings up the old stories. Under the next one, somebody asks where you went — and that one gets more likes.`
+        : `People who had not thought about you in years are asking where you went. A few of them work in casting.`,
+      words: ['people remember your name', phone] };
+  }
+  if ((s.fame || 0) >= 55) {
+    const tabloid = combo === 'face' || combo === 'liability';
+    return { fame: 0, hype: tabloid ? 25 : 15, good: true,
+      line: tabloid
+        ? `The tabloids run it under every story about you for a week. It is the kindest thing they have printed in a year.`
+        : `Everybody already knows the face. For a week it is a joke everybody is in on, including you.`,
+      words: ['for a week, everybody is in on the joke', ...(tabloid ? [phone] : [])] };
+  }
+  return { fame: 2, hype: 25, good: true,
+    line: `Most of the people sharing it are finding out your name for the first time. Some of them go and find "${t}".`,
+    words: ['more people know your name', phone] };
+}
+// The happening itself, when the button is pressed. Once.
+function applyHappened(s, a) {
+  const h = a.happened;
+  if (h.fame) setFame(s, (s.fame || 0) + h.fame);
+  if (h.hype) addHype(s, h.hype, 'viral');
+  if (h.bump) bumpHype(s, h.bump);
+  addTimeline(s, `${a.speaker}: ${h.words.join(', ')}.`);
+  s.pendingArc = null;
+  return s;
+}
 // An ex who marries again: some years after the divorce, read off who they are, not rolled.
 function exToMarry(s) {
   const now = stampOf(s);
@@ -106,12 +172,9 @@ export const ARCS = [
     build: (s) => { const m = (s.people || []).find((p) => (p.industryWeight || 0) >= 70); return { speaker: m ? m.name : 'A veteran', text: `${m ? m.name : 'Someone established'} takes you aside: "You've got something. But this industry eats people who don't watch themselves. Let me give you one piece of advice — and you decide what to do with it."`,
       choices: [ { label: 'Listen and take it to heart', fx: { discipline: 5, confidence: 3, mental: 2 }, reply: 'You absorb every word. Having someone in your corner changes how the climb feels.' },
         { label: 'Thank them but trust your gut', fx: { confidence: 5, mental: -1 }, reply: "You nod politely and do it your way. Maybe that's brave. Maybe that's a mistake." } ] }; } },
-  // Not every month the mood is down: once a year at most (it came 47 times a life in the probe).
-  { id: 'burnout', state: true, cooldown: 12, when: (s) => inCareer(s) && (s.mental || 0) < 25,
-    build: () => ({ speaker: 'Your body, finally', text: `You can't sleep. You dread the work you used to love. Everything is heavy. This is burnout, and it won't fix itself. Something has to give.`,
-      choices: [ { label: 'Step back and actually rest', act: 'rest', fx: { mental: 20, health: 10, fame: -3 }, reply: 'You cancel everything and disappear for two months. Whatever you were shooting waits. The industry moves on a little without you — and you come back whole.' },
-        { label: 'Push through, ignore it', fx: { mental: -6, health: -8 }, reply: "You keep going. The work suffers, and so do you. This road ends badly if you don't turn off it." },
-        { label: 'Get real help', fx: { mental: 15, cash: -3000 }, reply: "You find a professional. It costs money and pride. It's the best decision you've made in months." } ] }) },
+  // The old burnout card ("Your body, finally") is gone (Maxi + ChatGPT, 23 Nov): the same two
+  // months off the doctor offers (burnout.js), a second door to one problem. Low spirits are
+  // the doctor's and the depression's (life/depression.js).
   // ─── Wave one (extracted/docs/random-events-plan.md, stage 3), each built from this life. ───
   // Somebody in a café is certain you are somebody else: a name of the world, your sex, your age.
   { id: 'mistakenFor', cooldown: 120, when: (s) => inCareer(s) && (s.fame || 0) < 30 && !!lookalike(s),
@@ -135,14 +198,14 @@ export const ARCS = [
       let r = Math.random() * w.reduce((a, b) => a + b, 0); let c = l[0] || (s.filmography || [])[0] || { title: 'your first film' };
       for (let i = 0; i < l.length; i++) { r -= w[i]; if (r <= 0) { c = l[i]; break; } }
       c.meme = s.year || 0;
-      const t = c.title, y = (s.year || 0) - (c.year || 0);
+      const t = cleanTitle(c.title), y = (s.year || 0) - (c.year || 0);
+      // Maxi, 26 Nov: no choice at all. It happens, and what it comes to is who you are now
+      // (memeOutcome, below); the screen is life/HappenedScreen, resolveArc applies it once.
       return { speaker: 'The internet', text: pick([
-        `A scene from "${t}", ${y} years old, is the meme of the week. Half the internet is quoting your line at each other, and the other half is finding out your name for the first time.`,
+        `A scene from "${t}", ${y} years old, is the meme of the week. Half the internet is quoting your line at each other.`,
         `Somebody cut eleven seconds of you in "${t}" to a song, and it has been watched forty million times since Tuesday. Your phone has not stopped.`,
         `"${t}" is trending, ${y} years late, for one shot of your face that everybody is now putting under their own bad news.`]),
-      choices: [ { label: 'Play along with it', fx: { media: 8, fame: 1, mental: 2 }, reply: `You post the scene yourself with one word under it. It goes round twice more. Nobody who hires people thinks better of you for it — a meme is not a reputation — but a great many more people know the name.` },
-        { label: 'Let it pass', fx: { mental: 1 }, reply: `By Thursday it is somebody else's turn. A few hundred people found "${t}" through it, and some of them watched the whole thing.` },
-        { label: 'Say it is not funny', fx: { media: 5, scandal: 3, mental: -2 }, reply: `You say in an interview that it is not funny, which is the funniest thing anybody has said all week. The second wave is about you.` } ] }; } },
+      choices: [], happened: memeOutcome(s, c) }; } },
   // The ex is getting married again, a few years on, and the invitation has your name on it.
   { id: 'exWedding', cooldown: 36, when: (s) => inCareer(s) && !!exToMarry(s),
     build: (s) => { const x = exToMarry(s) || { id: null, name: 'Your ex' }; x.remarried = s.year || 0; const n = x.name, f = n.split(' ')[0];
@@ -243,10 +306,8 @@ export const ARCS = [
         ['Paparazzi', `A drone hangs over the lot, filming everything. Security can't reach it. The crew is furious; the studio is worried about spoilers.`],
         ['Paparazzi', `A long lens on a crane across the street has been on the set since dawn. Security can't touch it. The crew is furious; the studio is worried about spoilers.`],
         ['A phone on set', `One of the extras has been filming everything on a phone, and it is online before lunch. The crew is furious; the studio is worried about spoilers.`]]);
-      return { speaker: v[0], text: v[1],
-      choices: [ { label: 'Ignore it and keep shooting', fx: { mental: -1 }, prod: { meter: -2 }, reply: `You work through it. Half the takes have a buzzing in the background.` },
-        { label: 'Make a scene about privacy', fx: { media: 5, scandal: 3, respect: 2 }, prod: { meter: -3, bondAll: 6 }, reply: `Your rant gets filmed too, and goes everywhere. The crew loves you for it.` },
-        { label: 'Play to the camera', fx: { fame: 3, media: 6, respect: -3 }, prod: { meter: -4 }, reply: `You give them a show. Free publicity, and a director who now trusts you slightly less.` } ] }; } },
+      // Maxi, 23 Nov: no A/B/C here at all. A conversation with the director (life/talks.js).
+      return { speaker: v[0], text: v[1], talk: 'drone', choices: [] }; } },
   { id: 'replacementThreat', scope: 'production', cooldown: 36, when: (s) => s.production && s.production.meter < 25 && s.production.monthsLeft >= 1,
     build: (s) => ({ speaker: 'The studio', text: pick([
         `They fly someone in from the studio. The dailies are bad, the numbers are worse, and your name is in the middle of it. "We're looking at options for the role," they say. That is not a hypothetical.`,
@@ -258,6 +319,19 @@ export const ARCS = [
           bad: { fx: { respect: -5, mental: -6, scandal: 5 }, prod: { meter: -8 }, reply: `You dig in and it reads as ego. The conversation about replacing you gets louder, not quieter.` } },
         { label: 'Walk, take the kill fee', fx: { scandal: 10, mental: -8, fame: -2 }, prod: { quit: true }, reply: `You leave before they can push you. The money is real; so is the story that follows you out.` } ] }) },
 ];
+// A card open in a save from before 23 Nov carries its old choices with it (pendingArc keeps them),
+// so Maxi met the old drone after the new one shipped. On load, the two redone cards become what
+// they are now; the words of the situation stay as they were dealt.
+export function settleArc(s) {
+  const a = s.pendingArc;
+  if (!a || a.story || a.need || a.health || a.youth) return s;
+  if (a.id === 'droneOverSet' && !a.talk && s.production) { a.talk = openTalk(s, 'drone'); a.choices = []; }
+  if (a.id === 'oldFilmMeme' && !a.happened) {
+    const film = (s.filmography || []).find((c) => c.title && String(a.text).includes(`"${cleanTitle(c.title)}`)) || { title: 'your first film' };
+    a.happened = memeOutcome(s, film); a.choices = [];
+  }
+  return s;
+}
 export function maybeStartArc(s) {
   if (s.pendingArc || s.stage === 'child') return;
   const done = s._arcsDone || [];
@@ -291,7 +365,7 @@ export function maybeStartArc(s) {
   const odds = Math.min(90, (onSet.length && s.production && s.production.meter < 35 ? 55 : 35) * keen(s));
   if (!chance(odds)) return;
   const arc = pick(eligible); const built = arc.build(s);
-  s.pendingArc = { id: arc.id, speaker: built.speaker, text: built.text, choices: built.choices };
+  s.pendingArc = { id: arc.id, speaker: built.speaker, text: built.text, choices: built.choices, ...(built.talk ? { talk: openTalk(s, built.talk) } : {}), ...(built.happened ? { happened: built.happened } : {}) };
   opened(s, arc.id);
   if (arc.scope === 'production') { (s.production._incidents = s.production._incidents || []).push(arc.id); s._lastSetIncident = arc.id; }
   else (s._arcsDone = s._arcsDone || []).push(arc.id);
@@ -301,6 +375,8 @@ export function maybeStartArc(s) {
 }
 export function resolveArc(s, i) {
   const arc = s.pendingArc; if (!arc) return s;
+  if (arc.talk) return arc.talk.done ? talkEnd(s) : talkSay(s, i);   // a conversation (talks.js)
+  if (arc.happened) return applyHappened(s, arc);                    // something that happened to you, no choice
   if (arc.story) return resolveStory(s, arc, i);   // a career story's beat (stories.js)
   if (arc.need) return resolveNeed(s, arc, i);     // somebody close asking for something (needs.js)
   if (arc.health) return resolveHealth(s, arc, i); // the doctor, the fifth take (burnout.js)

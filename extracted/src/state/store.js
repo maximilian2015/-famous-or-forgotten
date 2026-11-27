@@ -11,6 +11,7 @@ import { settleSeriesAwards } from '../systems/career/awards.js';
 import { settlePress } from '../systems/meta/press.js';
 import { settleLostContinuations } from '../systems/career/continuation.js';
 import { settleMoments, settleSetDay } from '../systems/career/scenes.js';
+import { settleArc } from '../systems/life/arcs.js';
 const KEY = 'fof_react_save';
 const CURRENT_VERSION = 'r0.8b';
 
@@ -74,6 +75,7 @@ function normalize(saved) {
   settleSeriesAwards(merged);   // and a series that was up for an Asker is up for the series award. career/awards.js
   settlePress(merged);      // and what the papers said about each film, while the feed still has it. meta/press.js
   settleLostContinuations(merged);   // and a season or a sequel you lost, where the save says so outright. career/continuation.js
+  settleArc(merged);        // and a redone card open in the save offers today's choices. life/arcs.js
   settleSetDay(merged);     // and a day open in the save plays by today's rules. career/scenes.js
   settleMoments(merged);    // and a day the critics will name is a sentence, not a scene's menu title. career/scenes.js
   return merged;

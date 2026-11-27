@@ -3,6 +3,7 @@ import { DIRECTIONS, directionsFor, chooseDirection, briefFor, continues, canPit
 import { makeCharacter, dressOffers, partLine, sizeLine } from '../src/systems/career/script.js';
 import { renewalOdds } from '../src/systems/career/franchise.js';
 import { ensureWorld } from '../src/systems/world/world.js';
+import { seasonAudience } from '../src/systems/career/release/television.js';
 
 let fails = 0;
 const ok = (n, c, e = '') => { if (!c) { fails++; console.log('FAIL  ' + n + (e ? ' :: ' + e : '')); } else console.log('ok    ' + n); };
@@ -106,6 +107,20 @@ const renewal = (over) => ({ id: 'off1', kind: 'renewal', seriesTitle: 'Lost Sig
   ok('a show that grew is called that', /grew/.test(retentionLine(4, 4.6)), String(retentionLine(4, 4.6)));
   // and the network decides on the finale
   ok('the network renews on the number at the end', renewalOdds(70, 2, 'Network Drama', 4.2, 3) > renewalOdds(70, 2, 'Network Drama', 1.1, 3));
+}
+// ── the talk, on the night a season goes out (release/television.js seasonAudience) ──
+{
+  const s = st({ filmography: [{ title: 'Lost Signal · season 3', season: 3, endViewers: 5, viewers: 5.2 }] });
+  const night = (talk) => {
+    const rel = { title: 'Lost Signal · season 4', season: 4, scale: 'recurring', type: 'Network Drama', rating: 74, reception: 74 };
+    const was = Math.random; Math.random = () => 0.5;
+    try { seasonAudience(s, rel, 1, talk); } finally { Math.random = was; }
+    return rel;
+  };
+  const quiet = night(null), viral = night({ hype: 35, source: 'viral' }), tabloid = night({ hype: 35, source: 'scandal' });
+  ok('a season opens bigger while people are talking about you', Math.abs(viral.openViewers / quiet.openViewers - 1.14) < 0.03, `${quiet.openViewers}m → ${viral.openViewers}m`);
+  ok('and the season keeps its share of them to the last episode', viral.endViewers > quiet.endViewers, `${quiet.endViewers}m → ${viral.endViewers}m`);
+  ok('the tabloid kind of talk brings nobody to it', tabloid.openViewers === quiet.openViewers && tabloid.endViewers === quiet.endViewers, `${quiet.openViewers}m / ${tabloid.openViewers}m`);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
