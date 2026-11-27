@@ -111,8 +111,9 @@ export function dueLaterSales(s) {
   for (const x of due) {
     const platform = platformById(s, x.platformId);
     if (!platform) continue;
+    const posterArt = (s.filmography || []).find((c) => c.id === x.id)?.posterArt ?? x.rel.posterArt;
     for (const bucket of ['filmography', 'discography']) if (s[bucket]) s[bucket] = s[bucket].filter((c) => c.id !== x.id);
-    const rel = { ...x.rel, fest: null, buyer: 'platform', price: x.price, laterSale: { festival: x.festival }, due: now };
+    const rel = { ...x.rel, posterArt, fest: null, buyer: 'platform', price: x.price, laterSale: { festival: x.festival }, due: now };
     sellToPlatform(s, rel, platform);
     addTimeline(s, `"${rel.title}" found a home: ${platform.name} bought it, months after nobody would.`);
     out.push(rel);

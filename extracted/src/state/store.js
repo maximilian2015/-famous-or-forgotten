@@ -12,6 +12,7 @@ import { settlePress } from '../systems/meta/press.js';
 import { settleLostContinuations } from '../systems/career/continuation.js';
 import { settleMoments, settleSetDay } from '../systems/career/scenes.js';
 import { settleArc } from '../systems/life/arcs.js';
+import { backfillPosterArt } from '../systems/career/poster-art.js';
 const KEY = 'fof_react_save';
 const CURRENT_VERSION = 'r0.8b';
 
@@ -78,6 +79,7 @@ function normalize(saved) {
   settleArc(merged);        // and a redone card open in the save offers today's choices. life/arcs.js
   settleSetDay(merged);     // and a day open in the save plays by today's rules. career/scenes.js
   settleMoments(merged);    // and a day the critics will name is a sentence, not a scene's menu title. career/scenes.js
+  backfillPosterArt(merged);
   return merged;
 }
 function sanitize(st) {

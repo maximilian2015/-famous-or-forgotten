@@ -1,8 +1,11 @@
+import { useId } from 'react';
+import { getState } from '../../state/store.js';
 import { FONT_DISPLAY } from '../chrome.js';
-import { hash, one, G, posterPlan, fitTitle, stackTitle } from './poster-spec.js';
+import { one, G, posterPlan, fitTitle, stackTitle } from './poster-spec.js';
+import { choosePosterArt, isKnownPosterArt, posterFamily } from '../../systems/career/poster-art.js';
+import { Surface, withDetail } from './PosterArt.jsx';
 
-// A one-sheet, drawn. The game ships as one html file and cannot carry an image, so every poster
-// is an SVG — the same film always gets the same one.
+// A one-sheet assembled offline from native drawings and shared stencil layers.
 //
 // Posters V2 (14 Oct 2026). The first version drew the things posters are made of — a backdrop,
 // a subject, a light, some weather, a colour — and combined them by the tens of thousands. It
@@ -344,9 +347,26 @@ const laurel = (x, y, s, f) => (<g transform={`translate(${x} ${y}) scale(${s})`
   </g>))}
 </g>);
 
-export function Poster({ title, type, genre, director, scale, size = 52, tall, compact }) {
+const shelves = new WeakMap();
+function artFor(credit, plan, art) {
+  if (plan.format === 'ad') return 'keep';
+  const game = getState();
+  if (!shelves.has(game)) {
+    const stored = new Map();
+    for (const film of game.filmography || []) {
+      if (film?.posterArt) stored.set(posterFamily(film), film.posterArt);
+    }
+    shelves.set(game, stored);
+  }
+  const saved = art ?? shelves.get(game).get(posterFamily(credit));
+  return saved ? (isKnownPosterArt(saved) ? saved : 'keep') : choosePosterArt(credit);
+}
+
+export function Poster({ title, type, genre, director, scale, season, size = 52, tall, compact, art }) {
   const w = tall ? Math.round(size) : 44, h = Math.round(w * 1.5);
-  const plan = posterPlan({ title, genre, type, scale });
+  const credit = { title, genre, type, scale, season };
+  const plan = posterPlan(credit);
+  const detail = artFor(credit, plan, art);
   const { c, r } = plan;
   // Below about sixty pixels the type is noise and the fine detail is a smudge.
   const mini = compact ?? w < 60;
@@ -356,12 +376,14 @@ export function Poster({ title, type, genre, director, scale, size = 52, tall, c
   const base = plan.tier === 'event' ? 13 : plan.tier === 'small' ? 10 : 11.5;
   const { lines, size: fs } = fitTitle(words, base);
   const long = lines.length > 1;
-  const id = 'p' + (hash(String(title || '') + (genre || '')) % 100000);
-  const comp = (COMPOSE[plan.composition] || COMPOSE.hero)(r, c, plan, mini, words);
+  const id = 'p' + useId();
+  const comp = withDetail((COMPOSE[plan.composition] || COMPOSE.hero)(r, c, plan, mini, words),
+    detail, plan, id, mini, BACK, motif);
   const wx = WEATHER[one((G[plan.genre] || G.Drama).wx, r)] || WEATHER.none;
   const weather = !mini && ['vista', 'corridor', 'skyline', 'hero', 'closeup'].includes(plan.composition);
   const series = plan.format === 'series' || plan.format === 'soap';
   const top = series ? 13 : 0;
+  const seasonY = mini ? 15 : comp.title === 'head' ? 111 : 15;
   // Where the title sits is the composition's, and so is the light behind it.
   const event = plan.tier === 'event';
   const titleText = (y) => (<text x="50" y={y} textAnchor="middle" fontFamily={FONT_DISPLAY} fontWeight="700" fontSize={fs} fill={c.type} letterSpacing=".04em" style={{ textTransform: 'uppercase' }}>
@@ -406,7 +428,12 @@ export function Poster({ title, type, genre, director, scale, size = 52, tall, c
       {/* A tentpole is sold as an event: a frame round the whole sheet. */}
       {event && <rect x="3" y={top + 3} width="94" height={144 - top} fill="none" stroke={c.light} strokeWidth={mini ? 3 : 1.6} opacity=".8" />}
       {/* A festival picture wears its laurels, on the side of the sheet the title is not on. */}
-      {plan.format === 'festival' && (() => { const low = comp.title === 'head' || plan.composition === 'type'; const lx = plan.composition === 'type' ? 74 : 50, ly = low ? 116 : 26;
+      {plan.format === 'festival' && detail !== 'keep' && <g data-festival-mark="tag"
+        transform={`translate(5 ${mini || comp.title === 'mid' ? 130 : comp.title === 'head' ? 118 : 8})`}>
+        <rect width="30" height="14" rx="2" fill="#15101a" stroke={c.light} strokeWidth="1" />
+        <text x="15" y="10.2" textAnchor="middle" fontFamily="system-ui, sans-serif" fontWeight="800" fontSize="8.5" fill="#fff5de">FEST</text>
+      </g>}
+      {plan.format === 'festival' && detail === 'keep' && (() => { const low = comp.title === 'head' || plan.composition === 'type'; const lx = plan.composition === 'type' ? 74 : 50, ly = low ? 116 : 26;
         return (<g>{laurel(lx, ly, mini ? 1.5 : 1.05, c.light)}{!mini && <text x={lx} y={ly + 1.2} textAnchor="middle" fontSize="2.6" fontWeight="800" fill={c.light} letterSpacing=".06em" fontFamily="system-ui, sans-serif">
           <tspan x={lx} dy="-1.4">OFFICIAL</tspan><tspan x={lx} dy="3">SELECTION</tspan></text>}</g>); })()}
       {/* The number of a sequel is the first thing on its poster and still readable as a thumbnail. */}
@@ -416,7 +443,14 @@ export function Poster({ title, type, genre, director, scale, size = 52, tall, c
         <rect x="0" y="0" width="100" height="11" fill={c.ink} opacity=".88" />
         <text x="50" y="7.8" textAnchor="middle" fontSize="5.2" fontWeight="900" fill={c.light} letterSpacing=".2em" fontFamily="system-ui, sans-serif">{plan.format === 'soap' ? 'WEEKNIGHTS AT SEVEN' : 'A SERIES'}</text>
       </>}
+      {series && plan.season > 1 && <g data-poster-season={plan.season} transform={`translate(${mini ? 61 : 72} ${seasonY})`}>
+        <rect width={mini ? 34 : 24} height={mini ? 23 : 16} rx="2" fill="#15101a" stroke={c.light} strokeWidth="1.2" />
+        <text x={mini ? 17 : 12} y={mini ? 17 : 12} fill="#fff5de" textAnchor="middle" fontSize={mini ? 17 : 11}
+          fontFamily="system-ui, sans-serif" fontWeight="800" lengthAdjust="spacingAndGlyphs"
+          textLength={plan.season > 9 ? (mini ? 29 : 20) : undefined}>S{plan.season}</text>
+      </g>}
     </svg>
+    {detail !== 'keep' && <Surface seed={plan.root} />}
     {/* a sheen across the glass */}
     <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(115deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 40%)', pointerEvents: 'none' }} />
   </div>);

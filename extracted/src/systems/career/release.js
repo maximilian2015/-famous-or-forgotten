@@ -16,6 +16,7 @@ import { regardAfterWorking } from '../life/regard.js';
 import { markReleased } from '../../engine/economy.js';
 import { maybeContinue, streamingRenewal, platformFilmSequel } from './franchise.js';
 import { getProject } from './project.js';
+import { recordPosterArt } from './poster-art.js';
 import { isFilmScale as isFilm } from './scale.js';
 import { fameFromViews, hypeFor, OUTCOME_WORD, FILM_WEEKS, filmFame } from './streaming.js';
 import { tvTermsOf } from './terms.js';
@@ -205,7 +206,7 @@ export function premiereCard(s, rel, talk) {
   const character = typeof ch === 'string' ? ch : (ch && ch.name) || null;
   const card = { type: rel.type || null, genre: rel.genre || null, role: rel.role || null,
     you: s.name || null, character, director: rel.director || null, with: rel.with || null, withIcon: !!rel.withIcon,
-    tonight: [], sequel: null };
+    season: rel.season || 0, posterArt: rel.posterArt || null, tonight: [], sequel: null };
   if (film && rel.campaignTier && rel.campaignTier !== usualCampaign(rel.scale)) {
     const c = campaignOf(rel), less = c.share < CAMPAIGN[usualCampaign(rel.scale)].share;
     // Not "the studio's": a festival picture is sold by whoever bought it.
@@ -473,6 +474,11 @@ function open(s, rel) {
   // comeback whether it deserves the word or not.
   const last = (s[bucket] || [])[0];
   if (last && (s.year || 0) - (last.year || 0) >= 3) credit.comeback = (s.year || 0) - last.year;
+  if (bucket === 'filmography') {
+    if (rel.posterArt) credit.posterArt = rel.posterArt;
+    recordPosterArt(s, credit);
+    rel.posterArt = credit.posterArt;
+  }
   (s[bucket] = s[bucket] || []).unshift(credit);
   markReleased(s);
   // Nobody bought it. Two screenings, a bar, a flight home — and the credit closes tonight,

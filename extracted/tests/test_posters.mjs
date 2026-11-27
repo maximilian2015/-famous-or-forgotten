@@ -117,6 +117,16 @@ for (const g of GENRES) {
   ok('a part three escalates', three.base === one.composition && three.part === 3, `${one.composition} -> ${three.composition}`);
   ok('"· Part 2" and a season suffix are read the same way', posterPlan({ title: 'Iron Harbour · Part 2', genre: 'Sci-Fi' }).part === 2
     && posterPlan({ title: 'Lost Signal · season 2 · season 3', genre: 'Drama', type: 'Drama Series' }).root === 'Lost Signal');
+  const tv = { title: 'Lost Signal', genre: 'Drama', type: 'Drama Series', scale: 'recurring' };
+  const s1 = posterPlan({ ...tv, season: 1 });
+  const s2 = posterPlan({ ...tv, title: 'Lost Signal · Season 2' });
+  const s3 = posterPlan({ ...tv, season: 3 });
+  ok('seasons keep the same root, layout, scheme and motif', [s2, s3].every(s => s.root === s1.root
+    && s.composition === s1.composition && s.c.scheme === s1.c.scheme && s.motif === s1.motif));
+  ok('the two ways of supplying a season agree', s2.season === 2 && s3.season === 3
+    && JSON.stringify(s2.c) === JSON.stringify(posterPlan({ ...tv, season: 2 }).c));
+  ok('different seasons tint the sky and highlights differently', new Set([s1, s2, s3].map(s => s.c.sky[0])).size === 3
+    && new Set([s1, s2, s3].map(s => s.c.light)).size === 3);
   // Formats.
   ok('an advert is the product', titles(50).every((t) => posterPlan({ title: t, genre: 'Comedy', type: 'Brand Campaign' }).composition === 'product'));
   const soaps = titles(200).map((t) => posterPlan({ title: t, genre: 'Drama', type: 'Soap Opera', scale: 'recurring' }).composition);

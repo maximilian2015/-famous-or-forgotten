@@ -318,7 +318,8 @@ function PremiereHero({ moment, accent }) {
       </svg>}
       {!moment.tv && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 18, background: 'linear-gradient(180deg, transparent, #8a345955)' }} />}
       <div style={{ position: 'relative', flex: 'none', boxShadow: `0 0 28px -6px ${tint}` }}>
-        <Poster title={moment.title} type={c.type} genre={moment.genre} director={c.director} scale={moment.scale} tall size={96} />
+        <Poster title={moment.title} type={c.type} genre={moment.genre} director={c.director} scale={moment.scale}
+          season={c.season} art={c.posterArt} tall size={96} />
       </div>
       <div style={{ position: 'relative', minWidth: 0 }}>
         <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, lineHeight: 1.15, marginBottom: 5, overflowWrap: 'anywhere' }}>{moment.title}</div>
